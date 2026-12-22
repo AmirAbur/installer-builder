@@ -202,7 +202,12 @@ rows:
 // editTable exports a table from the MSI, lets edit change it, and
 // imports it back, checking that nothing else was lost on the way.
 func editTable(dir, msi, name string, edit func(*table) error) error {
-	out, err := exec.Command("msiinfo", "export", msi, name).Output()
+	export := func() ([]byte, error) {
+		cmd := exec.Command("msiinfo", "export", msi, name)
+		cmd.Dir = dir // some tables also write files where they are exported
+		return cmd.Output()
+	}
+	out, err := export()
 	if err != nil {
 		return fmt.Errorf("export table %s: %w", name, err)
 	}
@@ -241,7 +246,7 @@ func editTable(dir, msi, name string, edit func(*table) error) error {
 	if out, err := exec.Command("msibuild", msi, "-i", idt).CombinedOutput(); err != nil {
 		return fmt.Errorf("import table %s: %v\n%s", name, err, out)
 	}
-	back, err := exec.Command("msiinfo", "export", msi, name).Output()
+	back, err := export()
 	if err != nil {
 		return fmt.Errorf("re-export table %s: %w", name, err)
 	}

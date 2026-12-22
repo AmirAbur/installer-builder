@@ -161,7 +161,11 @@ func TestSecretPropertyIsNotStored(t *testing.T) {
 
 func msiTable(t *testing.T, msi, table string) string {
 	t.Helper()
-	out, err := exec.Command("msiinfo", "export", msi, table).Output()
+	// Exporting the Binary table also writes its files to the current
+	// directory, so run in a scratch one.
+	cmd := exec.Command("msiinfo", "export", msi, table)
+	cmd.Dir = t.TempDir()
+	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("msiinfo %s: %v", table, err)
 	}
