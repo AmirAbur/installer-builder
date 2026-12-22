@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/example/installer-builder/internal/build"
-	"github.com/example/installer-builder/internal/project"
+	"github.com/AmirAbur/installer-builder/internal/build"
+	"github.com/AmirAbur/installer-builder/internal/project"
 )
 
 func writeProject(t *testing.T, yaml string, files map[string]string) string {

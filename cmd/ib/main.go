@@ -11,9 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/example/installer-builder/internal/build"
-	"github.com/example/installer-builder/internal/project"
-	"github.com/example/installer-builder/internal/wxs"
+	"github.com/AmirAbur/installer-builder/internal/build"
+	"github.com/AmirAbur/installer-builder/internal/project"
+	"github.com/AmirAbur/installer-builder/internal/wxs"
 )
 
 const usage = `ib - build Windows installers (MSI) from installer.yaml

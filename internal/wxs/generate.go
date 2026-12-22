@@ -12,7 +12,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/example/installer-builder/internal/project"
+	"github.com/AmirAbur/installer-builder/internal/project"
 )
 
 // InstalledFile is one file the MSI installs.

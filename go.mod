@@ -1,4 +1,4 @@
-module github.com/example/installer-builder
+module github.com/AmirAbur/installer-builder
 
 go 1.26.0
 
