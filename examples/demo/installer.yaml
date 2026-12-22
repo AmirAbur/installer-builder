@@ -1,0 +1,41 @@
+# Demo project: an app with a background service, shortcuts and
+# command-line settings for silent installs.
+product:
+  name: Demo App
+  manufacturer: Demo Co
+  version: 1.2.3
+  upgradeCode: "6C0B7A52-3E0B-4C7D-9F4B-2D9A8E1F0A11"
+  description: Demo App installer
+
+install:
+  scope: perMachine
+  arch: x64
+
+files:
+  - source: app/*
+    dest: ""
+
+shortcuts:
+  - name: Demo App
+    target: bin/DemoApp.exe
+  - name: Demo App
+    target: bin/DemoApp.exe
+    location: desktop
+
+services:
+  - name: DemoAgent
+    displayName: Demo App Agent
+    description: Background agent for Demo App
+    exe: bin/DemoAgent.exe
+    arguments: --service
+
+registry:
+  - key: Software\Demo Co\Demo App
+    name: Edition
+    value: Community
+
+properties:
+  - name: SERVER_URL
+    default: https://localhost
+  - name: ENROLL_KEY
+    secret: true
