@@ -79,8 +79,34 @@ const browseDlg = `
       <Control Id="Description" Type="Text" X="25" Y="23" Width="340" Height="15" Transparent="yes" NoPrefix="yes" Text="Browse to the destination folder." />
     </Dialog>`
 
-// wizardFragment returns the <Fragment> that defines the wizard, as raw XML.
-func wizardFragment(p *project.Project) (string, error) {
+const requiredDlg = `
+    <Dialog Id="IbRequiredDlg" Width="260" Height="85" Title="[ProductName] Setup">
+      <Control Id="OK" Type="PushButton" X="102" Y="57" Width="56" Height="17" Default="yes" Cancel="yes" Text="OK">
+        <Publish Event="EndDialog" Value="Return" />
+      </Control>
+      <Control Id="Text" Type="Text" X="20" Y="15" Width="220" Height="30" NoPrefix="yes" Text="Please fill in all the fields marked with *." />
+    </Dialog>`
+
+// fieldsPerPage is how many property fields fit on one settings page.
+const fieldsPerPage = 4
+
+// passwordAttribute is the control attribute that masks an edit field.
+const passwordAttribute = 0x200000
+
+// wizardUI is the wizard for a project: its XML, and the details the build
+// sets in the MSI afterwards because the compiler cannot express them.
+type wizardUI struct {
+	fragment string
+	// tabOrder lists, per dialog defined here, its controls in Tab order;
+	// the first one has the focus when the dialog opens.
+	tabOrder map[string][]string
+	// passwords are the (dialog, control) pairs that mask their text.
+	passwords [][2]string
+}
+
+// buildWizard returns the wizard for the project.
+func buildWizard(p *project.Project) (*wizardUI, error) {
+	ui := &wizardUI{tabOrder: map[string][]string{}}
 	var b strings.Builder
 	b.WriteString(`<Fragment>
   <UI Id="IB_UI">
@@ -97,10 +123,12 @@ func wizardFragment(p *project.Project) (string, error) {
 	}
 
 	pages := []string{"WelcomeDlg"}
+	// required holds, per settings page, the properties that must be filled in.
+	required := map[string][]string{}
 	if p.Wizard.License != "" {
 		rtf, err := licenseRTF(p.Abs(p.Wizard.License))
 		if err != nil {
-			return "", fmt.Errorf("wizard.license: %w", err)
+			return nil, fmt.Errorf("wizard.license: %w", err)
 		}
 		var esc strings.Builder
 		xml.EscapeText(&esc, []byte(rtf))
@@ -111,6 +139,7 @@ func wizardFragment(p *project.Project) (string, error) {
 		b.WriteString(fmt.Sprintf(licenseControls, esc.String()))
 		b.WriteString("\n    </Dialog>\n")
 		pages = append(pages, "IbLicenseDlg")
+		ui.tabOrder["IbLicenseDlg"] = []string{"LicenseAcceptedCheckBox", "Next", "Cancel", "Back"}
 	}
 	if p.Wizard.ChooseFolderOn() {
 		b.WriteString("    " + fmt.Sprintf(dlgOpen, "IbInstallDirDlg"))
@@ -119,6 +148,47 @@ func wizardFragment(p *project.Project) (string, error) {
 		b.WriteString("\n    </Dialog>")
 		b.WriteString(browseDlg + "\n")
 		pages = append(pages, "IbInstallDirDlg")
+		ui.tabOrder["IbInstallDirDlg"] = []string{"Next", "Cancel", "Back", "Folder", "ChangeFolder"}
+		ui.tabOrder["IbBrowseDlg"] = []string{"PathEdit", "OK", "Cancel", "DirectoryCombo", "Up", "NewFolder", "DirectoryList"}
+	}
+
+	// Settings pages: one field for each property that has a prompt.
+	var prompted []project.Property
+	for _, pr := range p.Properties {
+		if pr.Prompt != "" {
+			prompted = append(prompted, pr)
+		}
+	}
+	for start := 0; start < len(prompted); start += fieldsPerPage {
+		dialog := fmt.Sprintf("IbSettingsDlg%d", start/fieldsPerPage+1)
+		end := min(start+fieldsPerPage, len(prompted))
+		var fields strings.Builder
+		var order []string
+		for i, pr := range prompted[start:end] {
+			label := pr.Prompt
+			if pr.Required {
+				label += " *"
+				required[dialog] = append(required[dialog], pr.Name)
+			}
+			y := 58 + i*42
+			control := "Field_" + pr.Name
+			fmt.Fprintf(&fields, "\n      "+`<Control Id="Label_%s" Type="Text" X="20" Y="%d" Width="320" Height="12" NoPrefix="yes" Text="`, pr.Name, y)
+			xml.EscapeText(&fields, []byte(label+":"))
+			fmt.Fprintf(&fields, `" />`+"\n      "+`<Control Id="%s" Type="Edit" X="20" Y="%d" Width="320" Height="18" Property="%s" />`, control, y+13, pr.Name)
+			order = append(order, control)
+			if pr.Secret {
+				ui.passwords = append(ui.passwords, [2]string{dialog, control})
+			}
+		}
+		b.WriteString("    " + fmt.Sprintf(dlgOpen, dialog))
+		// The first field comes first, so it has the focus.
+		b.WriteString(pageFrame("Settings", "Enter the settings for [ProductName].", "", fields.String()))
+		b.WriteString("\n    </Dialog>\n")
+		pages = append(pages, dialog)
+		ui.tabOrder[dialog] = append(order, "Next", "Cancel", "Back")
+	}
+	if len(required) > 0 {
+		b.WriteString(requiredDlg + "\n")
 	}
 	pages = append(pages, "VerifyReadyDlg")
 
@@ -135,14 +205,18 @@ func wizardFragment(p *project.Project) (string, error) {
 		if i+1 < len(pages) {
 			order := 1
 			cond := ""
-			switch page {
-			case "WelcomeDlg":
+			switch {
+			case page == "WelcomeDlg":
 				cond = "NOT Installed"
-			case "IbLicenseDlg":
+			case page == "IbLicenseDlg":
 				cond = `LicenseAccepted = "1"`
-			case "IbInstallDirDlg":
+			case page == "IbInstallDirDlg":
 				// Checks the typed path and makes it the install folder.
 				publish(page, "Next", "SetTargetPath", "INSTALLFOLDER", "", 1)
+				order = 2
+			case len(required[page]) > 0:
+				cond = strings.Join(required[page], " AND ")
+				publish(page, "Next", "SpawnDialog", "IbRequiredDlg", "NOT ("+cond+")", 1)
 				order = 2
 			}
 			publish(page, "Next", "NewDialog", pages[i+1], cond, order)
@@ -164,7 +238,8 @@ func wizardFragment(p *project.Project) (string, error) {
 	publish("ExitDialog", "Finish", "EndDialog", "Return", "", 999)
 
 	b.WriteString("  </UI>\n  <UIRef Id=\"WixUI_Common\" />\n</Fragment>\n")
-	return b.String(), nil
+	ui.fragment = b.String()
+	return ui, nil
 }
 
 // licenseRTF returns the license as RTF, the only format the license box
@@ -179,7 +254,9 @@ func licenseRTF(path string) (string, error) {
 		return "", fmt.Errorf("%s: only English text is supported for now", filepath.Base(path))
 	}
 	if strings.EqualFold(filepath.Ext(path), ".rtf") {
-		return strings.TrimSpace(text), nil
+		// Line breaks mean nothing in RTF, and the build cannot edit a
+		// table that has them.
+		return strings.NewReplacer("\r", "", "\n", "", "\t", " ").Replace(strings.TrimSpace(text)), nil
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	r := strings.NewReplacer(`\`, `\\`, "{", `\{`, "}", `\}`, "\n", `\par `, "\t", `\tab `)

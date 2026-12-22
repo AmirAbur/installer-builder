@@ -25,6 +25,7 @@ type Project struct {
 	Services   []Service  `yaml:"services"`
 	Properties []Property `yaml:"properties"`
 	Wizard     Wizard     `yaml:"wizard"`
+	Actions    []Action   `yaml:"actions"`
 
 	// Dir is the directory of the project file; relative paths resolve from it.
 	Dir string `yaml:"-"`
@@ -114,9 +115,33 @@ func (w Wizard) ChooseFolderOn() bool { return w.ChooseFolder == nil || *w.Choos
 type Property struct {
 	Name    string `yaml:"name"`
 	Default string `yaml:"default"`
+	// Prompt, when set, adds a field for this property to the wizard,
+	// with this text as its label.
+	Prompt string `yaml:"prompt"`
+	// Required makes the wizard refuse to continue while the field is empty.
+	Required bool `yaml:"required"`
 	// Secret hides the value from the installer log, and it is not stored
 	// in the registry (it is only available during the install).
 	Secret bool `yaml:"secret"`
+}
+
+// Action is a command the installer runs, hidden and with administrator
+// rights (for a perMachine install). Its output goes to install.log under
+// ProgramData\<manufacturer>\<product>. The command may use installer
+// values such as [INSTALLFOLDER] and the project's properties.
+type Action struct {
+	Name string `yaml:"name"`
+	// When is install (default: after the files are copied and before the
+	// services start; also on upgrade and repair), afterStart (after the
+	// services have started) or uninstall (on removal, not on upgrade,
+	// after the services stop and before the files are deleted).
+	When string `yaml:"when"`
+	Run  string `yaml:"run"`
+	// Undo is an optional command that runs if the installation fails
+	// after Run has finished, to take back what Run did.
+	Undo string `yaml:"undo"`
+	// IgnoreErrors lets the installation continue when Run fails.
+	IgnoreErrors bool `yaml:"ignoreErrors"`
 }
 
 // Load reads and validates a project file.
@@ -166,6 +191,11 @@ func (p *Project) applyDefaults() {
 			p.Registry[i].Type = "string"
 		}
 	}
+	for i := range p.Actions {
+		if p.Actions[i].When == "" {
+			p.Actions[i].When = "install"
+		}
+	}
 	for i := range p.Services {
 		s := &p.Services[i]
 		if s.Start == "" {
@@ -180,6 +210,10 @@ func (p *Project) applyDefaults() {
 	}
 }
 
+// MaxActions is how many actions a project may have; they share a fixed
+// range of positions in the install sequence.
+const MaxActions = 10
+
 // DefaultRegistryRoot is the hive that matches the install scope.
 func (p *Project) DefaultRegistryRoot() string {
 	if p.Install.Scope == "perUser" {
@@ -189,9 +223,10 @@ func (p *Project) DefaultRegistryRoot() string {
 }
 
 var (
-	guidRe     = regexp.MustCompile(`^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$`)
-	propNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
-	svcNameRe  = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
+	guidRe       = regexp.MustCompile(`^\{?[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\}?$`)
+	propNameRe   = regexp.MustCompile(`^[A-Z][A-Z0-9_]*$`)
+	actionNameRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,40}$`)
+	svcNameRe    = regexp.MustCompile(`^[A-Za-z0-9_.-]+$`)
 )
 
 // Validate checks the project and returns every problem found, not just the first.
@@ -331,6 +366,53 @@ func (p *Project) Validate() error {
 		}
 	}
 
+	seenAction := map[string]bool{}
+	for i, a := range p.Actions {
+		if !actionNameRe.MatchString(a.Name) {
+			add("actions[%d].name must be letters, digits or '_', at most 40 characters", i)
+		}
+		if seenAction[strings.ToLower(a.Name)] {
+			add("actions[%d]: duplicate name %q", i, a.Name)
+		}
+		seenAction[strings.ToLower(a.Name)] = true
+		switch a.When {
+		case "install", "afterStart", "uninstall":
+		default:
+			add("actions[%d].when must be install, afterStart or uninstall", i)
+		}
+		if strings.TrimSpace(a.Run) == "" {
+			add("actions[%d].run is required", i)
+		}
+		if a.Undo != "" && a.When == "uninstall" {
+			add("actions[%d].undo is not supported for an uninstall action", i)
+		}
+		for field, v := range map[string]string{"run": a.Run, "undo": a.Undo} {
+			if strings.ContainsAny(v, "\t\r\n") {
+				add("actions[%d].%s must be a single line without tabs", i, field)
+			}
+			if strings.Contains(v, " -- ") {
+				add("actions[%d].%s must not contain \" -- \"", i, field)
+			}
+		}
+	}
+	if len(p.Actions) > MaxActions {
+		add("actions: at most %d are supported", MaxActions)
+	}
+	if len(p.Actions) > 0 && p.Install.Arch == "x86" {
+		add("actions need install.arch x64 (the helper that runs them is a 64-bit program)")
+	}
+	for i, pr := range p.Properties {
+		if pr.Required && pr.Prompt == "" {
+			add("properties[%d]: required needs a prompt, so the wizard can ask for the value", i)
+		}
+		if pr.Prompt != "" && !p.Wizard.On() {
+			add("properties[%d].prompt is set but wizard.enabled is false", i)
+		}
+		if len(pr.Prompt) > 80 {
+			add("properties[%d].prompt is longer than 80 characters", i)
+		}
+	}
+
 	// The Linux MSI compiler (wixl) silently drops non-Latin text, so reject
 	// it here instead of building an installer with empty names.
 	text := map[string]string{
@@ -348,7 +430,10 @@ func (p *Project) Validate() error {
 		text[fmt.Sprintf("services[%d]", i)] = s.DisplayName + s.Description + s.Arguments
 	}
 	for i, pr := range p.Properties {
-		text[fmt.Sprintf("properties[%d].default", i)] = pr.Default
+		text[fmt.Sprintf("properties[%d]", i)] = pr.Default + pr.Prompt
+	}
+	for i, a := range p.Actions {
+		text[fmt.Sprintf("actions[%d]", i)] = a.Run + a.Undo
 	}
 	var bad []string
 	for field, v := range text {

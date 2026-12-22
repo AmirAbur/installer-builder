@@ -220,7 +220,11 @@ shortcuts:
 				t.Fatal(err)
 			}
 			msi := filepath.Join(t.TempDir(), "out.msi")
-			if err := build.MSI(src, msi, p.Install.Arch, SecureProperties(p)); err != nil {
+			patch, err := Patch(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := build.MSI(src, msi, p.Install.Arch, patch); err != nil {
 				t.Fatal(err)
 			}
 			props := msiTable(t, msi, "Property")
@@ -319,5 +323,167 @@ func TestLicenseRTF(t *testing.T) {
 	}
 	if !strings.HasSuffix(got, `a \{b\} c\\d\par next}`) {
 		t.Errorf("unexpected RTF: %s", got)
+	}
+}
+
+// buildProject builds an MSI for a project file and returns its path.
+func buildProject(t *testing.T, yaml string, files map[string]string) string {
+	t.Helper()
+	for _, tool := range []string{"wixl", "msibuild", "msiinfo"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skip(tool + " not installed")
+		}
+	}
+	p, err := project.Load(writeProject(t, yaml, files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	installed, err := CollectFiles(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src, err := Generate(p, installed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	patch, err := Patch(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	msi := filepath.Join(t.TempDir(), "out.msi")
+	if err := build.MSI(src, msi, p.Install.Arch, patch); err != nil {
+		t.Fatal(err)
+	}
+	return msi
+}
+
+func hasRow(table string, cells ...string) bool {
+	return strings.Contains(table, strings.Join(cells, "\t"))
+}
+
+func TestActions(t *testing.T) {
+	msi := buildProject(t, base+`
+files:
+  - source: app/*
+properties:
+  - name: URL
+  - name: KEY
+    secret: true
+actions:
+  - name: setup
+    run: cmd.exe /c "[INSTALLFOLDER]setup.cmd" "[URL]"
+    undo: cmd.exe /c echo undo
+  - name: enroll
+    when: afterStart
+    run: cmd.exe /c enroll "[KEY]"
+    ignoreErrors: true
+  - name: cleanup
+    when: uninstall
+    run: cmd.exe /c echo bye
+`, appFiles)
+
+	ca := msiTable(t, msi, "CustomAction")
+	log := `--log "[CommonAppDataFolder]Test Co\Test App\install.log"`
+	for _, want := range [][]string{
+		// exe from Binary, deferred, as administrator
+		{"IbAct_setup", "3074", "IbRun", log + ` --name setup -- cmd.exe /c "[INSTALLFOLDER]setup.cmd" "[URL]"`},
+		// rollback, errors ignored
+		{"IbUndo_setup", "3394", "IbRun", log + ` --name setup-undo -- cmd.exe /c echo undo`},
+		// errors ignored, and hidden from the log because it uses a secret
+		{"IbAct_enroll", "11330", "IbRun", log + ` --name enroll --no-echo -- cmd.exe /c enroll "[KEY]"`},
+		{"IbAct_cleanup", "3074", "IbRun", log + ` --name cleanup -- cmd.exe /c echo bye`},
+	} {
+		if !hasRow(ca, want...) {
+			t.Errorf("CustomAction row missing: %v\n%s", want, ca)
+		}
+	}
+
+	seq := msiTable(t, msi, "InstallExecuteSequence")
+	install, remove := `NOT (REMOVE="ALL")`, `REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE`
+	for _, want := range [][]string{
+		{"IbUndo_setup", install, "5099"}, // just before the action it undoes
+		{"IbAct_setup", install, "5100"},  // after WriteRegistryValues, before InstallServices
+		{"IbAct_enroll", install, "5910"}, // after StartServices
+		{"IbAct_cleanup", remove, "2100"}, // after DeleteServices, before RemoveFiles
+	} {
+		if !hasRow(seq, want...) {
+			t.Errorf("sequence row missing: %v\n%s", want, seq)
+		}
+	}
+	if !strings.Contains(msiTable(t, msi, "Binary"), "IbRun") {
+		t.Error("helper program is not embedded")
+	}
+}
+
+func TestSettingsPages(t *testing.T) {
+	msi := buildProject(t, base+`
+files:
+  - source: app/*
+properties:
+  - name: URL
+    default: http://x
+    prompt: Server address
+    required: true
+  - name: KEY
+    secret: true
+    prompt: Key
+  - name: P3
+    prompt: Three
+  - name: P4
+    prompt: Four
+  - name: P5
+    prompt: Five
+    required: true
+  - name: QUIET
+`, appFiles)
+
+	controls := msiTable(t, msi, "Control")
+	for _, want := range [][]string{
+		{"IbSettingsDlg1", "Field_URL", "Edit"},
+		{"IbSettingsDlg1", "Field_P4", "Edit"},
+		{"IbSettingsDlg2", "Field_P5", "Edit"}, // the fifth field starts a new page
+	} {
+		if !hasRow(controls, want...) {
+			t.Errorf("control missing: %v", want)
+		}
+	}
+	if strings.Contains(controls, "Field_QUIET") {
+		t.Error("a property without a prompt has a field")
+	}
+	// Edit + visible + enabled + password
+	if !strings.Contains(controls, "\t2097155\tKEY\t") {
+		t.Errorf("the secret field is not masked:\n%s", controls)
+	}
+	if !strings.Contains(controls, "Server address *:") {
+		t.Error("required field is not marked")
+	}
+	// Tab order: fields, then the buttons, and back to the first field.
+	for _, want := range [][2]string{{"Field_URL", "Field_KEY"}, {"Field_P4", "Next"}, {"Back", "Field_URL"}} {
+		found := false
+		for _, line := range strings.Split(controls, "\r\n") {
+			cells := strings.Split(line, "\t")
+			if len(cells) > 10 && cells[0] == "IbSettingsDlg1" && cells[1] == want[0] && cells[10] == want[1] {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("Tab does not go from %s to %s", want[0], want[1])
+		}
+	}
+	if !hasRow(msiTable(t, msi, "Dialog"), "[ProductName] Setup", "Field_URL", "Next", "Cancel") {
+		t.Error("the first field does not have the focus")
+	}
+
+	events := msiTable(t, msi, "ControlEvent")
+	for _, want := range [][]string{
+		{"IbInstallDirDlg", "Next", "NewDialog", "IbSettingsDlg1"},
+		{"IbSettingsDlg1", "Next", "SpawnDialog", "IbRequiredDlg", "NOT (URL)"},
+		{"IbSettingsDlg1", "Next", "NewDialog", "IbSettingsDlg2", "URL"},
+		{"IbSettingsDlg2", "Next", "NewDialog", "VerifyReadyDlg", "P5"},
+		{"VerifyReadyDlg", "Back", "NewDialog", "IbSettingsDlg2"},
+	} {
+		if !hasRow(events, want...) {
+			t.Errorf("event missing: %v", want)
+		}
 	}
 }

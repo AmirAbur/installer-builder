@@ -123,7 +123,11 @@ func cmdBuild(args []string) error {
 		}, p.Product.Name)
 		out = filepath.Join(p.Dir, "dist", fmt.Sprintf("%s-%s-%s.msi", name, p.Product.Version, p.Install.Arch))
 	}
-	if err := build.MSI(src, out, p.Install.Arch, wxs.SecureProperties(p)); err != nil {
+	patch, err := wxs.Patch(p)
+	if err != nil {
+		return err
+	}
+	if err := build.MSI(src, out, p.Install.Arch, patch); err != nil {
 		return err
 	}
 	fmt.Printf("built %s (%d files)\n", out, len(files))

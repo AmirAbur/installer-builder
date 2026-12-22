@@ -5,6 +5,9 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 
@@ -22,6 +25,13 @@ func main() {
 			v, _, _ := k.GetStringValue(name)
 			text += fmt.Sprintf("%s = %s\n", name, v)
 		}
+	}
+	// config.json is written by scripts\configure.ps1 during installation.
+	config, err := os.ReadFile(filepath.Join(os.Getenv("ProgramData"), `Demo Co\Demo App\config.json`))
+	if err != nil {
+		text += "\nconfig.json: not found (the install script did not run)"
+	} else {
+		text += "\nconfig.json written by the install script:\n" + strings.TrimPrefix(string(config), "\ufeff")
 	}
 	t, _ := syscall.UTF16PtrFromString(text)
 	c, _ := syscall.UTF16PtrFromString("Demo App")

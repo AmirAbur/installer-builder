@@ -49,6 +49,8 @@ ib generate -o product.wxs   # כותב רק את קוד ה-WiX, בלי לבנו
 | התקנה לכל המחשב או למשתמש | `install.scope` |
 | 64 או 32 ביט | `install.arch` |
 | מסכי אשף התקנה | `wizard` (פתיחה, רישיון, בחירת תיקייה, אישור, התקדמות, סיום) |
+| שדות קלט באשף | `properties` עם `prompt` (שדה חובה עם `required`, שדה מוסתר עם `secret`) |
+| הרצת פקודות בהתקנה ובהסרה | `actions` |
 | שדרוג גרסה | אוטומטי: גרסה חדשה מסירה את הישנה, ונחסמת התקנה של גרסה ישנה מעל חדשה |
 
 דוגמה מלאה: `examples/demo/installer.yaml`. לבנייה שלה: `examples/demo/build.sh`.
@@ -80,6 +82,50 @@ wizard:
 msiexec /i Demo-App-1.4.0-x64.msi /qn INSTALLFOLDER="D:\Apps\Demo"
 ```
 
+### שדות קלט באשף
+
+פרמטר עם `prompt` מקבל שדה במסך "Settings" באשף. הערך מגיע מהאשף או משורת הפקודה, לפי אותו שם.
+
+```yaml
+properties:
+  - name: SERVER_URL
+    default: https://localhost
+    prompt: Server address
+    required: true          # האשף לא ממשיך כשהשדה ריק
+  - name: ENROLL_KEY
+    secret: true            # מוסתר בהקלדה, לא נכתב ללוג ולא נשמר ב-Registry
+    prompt: Enrollment key
+```
+
+### הרצת פקודות בהתקנה ובהסרה
+
+```yaml
+actions:
+  - name: configure
+    when: install
+    run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "[INSTALLFOLDER]scripts\configure.ps1" -ServerUrl "[SERVER_URL]"
+    undo: cmd.exe /c del /q "[CommonAppDataFolder]My Co\My App\config.json"
+  - name: cleanup
+    when: uninstall
+    run: cmd.exe /c del /q "[CommonAppDataFolder]My Co\My App\config.json"
+    ignoreErrors: true
+```
+
+| `when` | מתי הפקודה רצה |
+|---|---|
+| `install` (ברירת מחדל) | אחרי העתקת הקבצים ולפני הפעלת השירותים. גם בשדרוג ובתיקון |
+| `afterStart` | אחרי שהשירותים הופעלו |
+| `uninstall` | בהסרה בלבד (לא בשדרוג), אחרי עצירת השירותים ולפני מחיקת הקבצים |
+
+- הפקודה רצה בלי חלון, ובהרשאות מערכת בהתקנה לכל המחשב.
+- הפלט שלה נכתב ל־`C:\ProgramData\<יצרן>\<מוצר>\install.log`.
+- פקודה שנכשלת (קוד יציאה שאינו 0) מבטלת את ההתקנה, אלא אם הוגדר `ignoreErrors: true`.
+- `undo` רצה אם ההתקנה נכשלת אחרי שהפקודה הסתיימה.
+- אפשר להשתמש בערכי ההתקנה, למשל `[INSTALLFOLDER]` ושמות הפרמטרים. פקודה שמשתמשת בפרמטר סודי לא נכתבת ללוג.
+- בשדרוג ובתיקון פרמטר סודי ריק, אלא אם הועבר שוב. סקריפט צריך לא לדרוס ערך קיים כשהוא מקבל ערך ריק.
+
+הפקודות רצות דרך תוכנית עזר קטנה (`cmd/ib-run`) שמוטמעת ב־MSI. אחרי שינוי בה מריצים `scripts/build-helper.sh`.
+
 ## כללים חשובים
 
 - `upgradeCode` מזהה את המוצר לאורך כל הגרסאות. **אסור לשנות אותו** אחרי ההפצה הראשונה.
@@ -89,10 +135,10 @@ msiexec /i Demo-App-1.4.0-x64.msi /qn INSTALLFOLDER="D:\Apps\Demo"
 
 - **אין תמיכה בעברית** בשם המוצר, בקיצורי דרך ובשמות קבצים: המהדר `wixl` משמיט טקסט שאינו לטיני. הכלי עוצר עם שגיאה ברורה.
 - מסכי האשף באנגלית בלבד, עם התמונות המובנות של כלי הבנייה (אין עדיין לוגו מותאם).
-- במסכי האשף אי אפשר להגיע לשדה הנתיב במקש Tab, רק בעכבר.
 - אין עדיין `setup.exe` שמתקין רכיבים נדרשים (‎.NET, ‏VC++‎).
 - אין עדיין חתימת קוד.
-- לפרמטר סודי אין עדיין דרך להגיע לאפליקציה (נדרשת פעולה מותאמת בזמן ההתקנה).
+- הרצת פקודות ושדות הקלט באשף עדיין לא נבדקו על Windows.
+- הרצת פקודות דורשת Windows 64 ביט.
 
 ## בדיקות
 

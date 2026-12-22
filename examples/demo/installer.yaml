@@ -3,7 +3,7 @@
 product:
   name: Demo App
   manufacturer: Demo Co
-  version: 1.4.0
+  version: 1.5.0
   upgradeCode: "6C0B7A52-3E0B-4C7D-9F4B-2D9A8E1F0A11"
   description: Demo App installer
 
@@ -40,10 +40,27 @@ registry:
     value: Community
   - key: Software\Demo Co\Demo App
     name: Version
-    value: 1.4.0
+    value: 1.5.0
 
+# Values the installer collects. Each can be given on the command line
+# (msiexec /i ... /qn SERVER_URL=...) or, with a prompt, typed in the wizard.
 properties:
   - name: SERVER_URL
     default: https://localhost
+    prompt: Server address
+    required: true
   - name: ENROLL_KEY
-    secret: true
+    secret: true            # masked in the wizard, kept out of logs and the registry
+    prompt: Enrollment key
+
+# Commands the installer runs, hidden and as administrator.
+# Their output goes to C:\ProgramData\Demo Co\Demo App\install.log
+actions:
+  - name: configure
+    when: install           # after the files are copied, before the service starts
+    run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "[INSTALLFOLDER]scripts\configure.ps1" -ServerUrl "[SERVER_URL]" -EnrollKey "[ENROLL_KEY]"
+    undo: cmd.exe /c del /q "[CommonAppDataFolder]Demo Co\Demo App\config.json"
+  - name: cleanup
+    when: uninstall         # on removal only, not on upgrade
+    run: cmd.exe /c del /q "[CommonAppDataFolder]Demo Co\Demo App\config.json"
+    ignoreErrors: true

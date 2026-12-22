@@ -87,18 +87,6 @@ func CollectFiles(p *project.Project) ([]InstalledFile, error) {
 	return files, nil
 }
 
-// SecureProperties lists the properties that must reach the elevated part
-// of the install: the project's own plus the two the upgrade logic uses.
-// The build writes it into the MSI after compiling, because wixl always
-// writes that row itself and rejects a second one in the source.
-func SecureProperties(p *project.Project) []string {
-	secure := []string{"WIX_DOWNGRADE_DETECTED", "WIX_UPGRADE_DETECTED"}
-	for _, pr := range p.Properties {
-		secure = append(secure, pr.Name)
-	}
-	return append(secure, "INSTALLFOLDER")
-}
-
 // Generate returns the WiX source for the project.
 func Generate(p *project.Project, files []InstalledFile) (string, error) {
 	g := &gen{p: p, ids: map[string]string{}}
@@ -386,6 +374,11 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 		}
 	}
 
+	if len(p.Actions) > 0 {
+		// The helper that runs the actions; the build supplies the file.
+		product.add(el("Binary", "Id", helperBinary, "SourceFile", helperFile))
+	}
+
 	product.add(targetDir)
 	feature := el("Feature", "Id", "Main", "Title", p.Product.Name, "Level", "1")
 	for _, c := range g.components {
@@ -395,12 +388,12 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 
 	root := el("Wix", "xmlns", "http://schemas.microsoft.com/wix/2006/wi").add(product)
 	if p.Wizard.On() {
-		fragment, err := wizardFragment(p)
+		ui, err := buildWizard(p)
 		if err != nil {
 			return "", err
 		}
 		product.add(el("UIRef", "Id", "IB_UI"))
-		root.add(&node{raw: fragment})
+		root.add(&node{raw: ui.fragment})
 	}
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="utf-8"?>` + "\n")
