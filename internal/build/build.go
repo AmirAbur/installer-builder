@@ -35,7 +35,7 @@ func MSI(wxsSource, outPath, arch string, secureProps []string) error {
 		return err
 	}
 	var stderr bytes.Buffer
-	cmd := exec.Command(wixl, "-a", arch, "-o", outPath, src)
+	cmd := exec.Command(wixl, "-a", arch, "--ext", "ui", "-o", outPath, src)
 	cmd.Stdout = &stderr
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

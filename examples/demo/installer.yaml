@@ -3,13 +3,18 @@
 product:
   name: Demo App
   manufacturer: Demo Co
-  version: 1.3.0
+  version: 1.4.0
   upgradeCode: "6C0B7A52-3E0B-4C7D-9F4B-2D9A8E1F0A11"
   description: Demo App installer
 
 install:
   scope: perMachine
   arch: x64
+
+# Screens shown on a double-click install. Silent installs skip them.
+wizard:
+  license: license.txt    # optional license page (.txt or .rtf)
+  chooseFolder: true      # page to pick the install folder
 
 files:
   - source: app/*
@@ -35,7 +40,7 @@ registry:
     value: Community
   - key: Software\Demo Co\Demo App
     name: Version
-    value: 1.3.0
+    value: 1.4.0
 
 properties:
   - name: SERVER_URL

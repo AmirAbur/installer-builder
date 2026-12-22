@@ -1,0 +1,6 @@
+Demo App License
+
+This is a sample license text for the Demo App installer.
+
+You may install and use Demo App for testing. The software is provided
+"as is", without warranty of any kind.

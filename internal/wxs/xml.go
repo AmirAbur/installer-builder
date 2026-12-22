@@ -12,6 +12,7 @@ type node struct {
 	attrs    [][2]string
 	children []*node
 	text     string // text content; used only when there are no children
+	raw      string // ready-made XML written as it is, in place of the element
 }
 
 func el(name string, attrs ...string) *node {
@@ -30,6 +31,10 @@ func (n *node) add(children ...*node) *node {
 }
 
 func (n *node) write(b *strings.Builder, depth int) {
+	if n.raw != "" {
+		b.WriteString(n.raw)
+		return
+	}
 	indent := strings.Repeat("  ", depth)
 	b.WriteString(indent + "<" + n.name)
 	for _, a := range n.attrs {

@@ -42,6 +42,7 @@ var appFiles = map[string]string{
 	"app/bin/App.exe":   "exe",
 	"app/bin/Agent.exe": "agent",
 	"app/readme.txt":    "readme",
+	"license.txt":       "License {line} one\nLicense line two\n",
 }
 
 func TestCollectFiles(t *testing.T) {
@@ -124,7 +125,7 @@ func TestGenerateIsStable(t *testing.T) {
 		}
 		return
 	}
-	if strings.Join(guids(a), "") != strings.Join(guids(b), "") || len(guids(a)) != 3 {
+	if strings.Join(guids(a), "") != strings.Join(guids(b), "") || len(guids(a)) != 4 { // 3 files + the settings component
 		t.Errorf("component GUIDs changed between builds:\n%v\n%v", guids(a), guids(b))
 	}
 }
@@ -175,6 +176,8 @@ func TestBuildMSI(t *testing.T) {
 	}
 	cases := map[string]string{
 		"perMachine": base + `
+wizard:
+  license: license.txt
 files:
   - source: app/*
 shortcuts:
@@ -193,6 +196,8 @@ properties:
 		"perUser": base + `
 install:
   scope: perUser
+wizard:
+  license: license.txt
 files:
   - source: app/*
 shortcuts:
@@ -218,10 +223,32 @@ shortcuts:
 			if err := build.MSI(src, msi, p.Install.Arch, SecureProperties(p)); err != nil {
 				t.Fatal(err)
 			}
+			props := msiTable(t, msi, "Property")
+			// The wizard: pages in order, and the folder is remembered.
+			events := msiTable(t, msi, "ControlEvent")
+			for _, want := range []string{
+				"WelcomeDlg\tNext\tNewDialog\tIbLicenseDlg",
+				"IbLicenseDlg\tNext\tNewDialog\tIbInstallDirDlg",
+				"IbInstallDirDlg\tNext\tSetTargetPath\tINSTALLFOLDER",
+				"IbInstallDirDlg\tNext\tNewDialog\tVerifyReadyDlg",
+				"VerifyReadyDlg\tBack\tNewDialog\tIbInstallDirDlg",
+			} {
+				if !strings.Contains(events, want) {
+					t.Errorf("wizard event missing: %s", want)
+				}
+			}
+			if !strings.Contains(msiTable(t, msi, "Control"), "License line two") {
+				t.Error("license text missing from the license page")
+			}
+			if !strings.Contains(msiTable(t, msi, "InstallExecuteSequence"), "NOT INSTALLFOLDER AND INSTALLFOLDER_SAVED") {
+				t.Error("saved install folder is not restored")
+			}
+			if !strings.Contains(props, "INSTALLFOLDER") {
+				t.Error("INSTALLFOLDER is not a secure property")
+			}
 			if n := strings.Count(msiTable(t, msi, "File"), "FILE_"); n != 3 {
 				t.Errorf("File table has %d files, want 3", n)
 			}
-			props := msiTable(t, msi, "Property")
 			if !strings.Contains(props, "ProductName\t"+p.Product.Name) {
 				t.Errorf("ProductName not %q in:\n%s", p.Product.Name, props)
 			}
@@ -259,5 +286,38 @@ shortcuts:
 				}
 			}
 		})
+	}
+}
+
+func TestWizardVariants(t *testing.T) {
+	files := "files:\n  - source: app/*\n"
+	off, err := generate(t, base+files+"wizard:\n  enabled: false\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(off, "IB_UI") {
+		t.Error("wizard.enabled: false still adds the wizard")
+	}
+	plain, err := generate(t, base+files+"wizard:\n  chooseFolder: false\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(plain, "IbInstallDirDlg") || strings.Contains(plain, "IbLicenseDlg") {
+		t.Error("pages that were not asked for are present")
+	}
+	if !strings.Contains(plain, `Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg"`) {
+		t.Error("welcome page does not lead to the confirm page")
+	}
+}
+
+func TestLicenseRTF(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "l.txt")
+	os.WriteFile(path, []byte("a {b} c\\d\nnext"), 0o644)
+	got, err := licenseRTF(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(got, `a \{b\} c\\d\par next}`) {
+		t.Errorf("unexpected RTF: %s", got)
 	}
 }

@@ -24,6 +24,7 @@ type Project struct {
 	Registry   []Registry `yaml:"registry"`
 	Services   []Service  `yaml:"services"`
 	Properties []Property `yaml:"properties"`
+	Wizard     Wizard     `yaml:"wizard"`
 
 	// Dir is the directory of the project file; relative paths resolve from it.
 	Dir string `yaml:"-"`
@@ -87,6 +88,25 @@ type Service struct {
 	// Account is LocalSystem (default), LocalService or NetworkService.
 	Account string `yaml:"account"`
 }
+
+// Wizard configures the screens shown when the installer runs with a UI
+// (a double-click). Silent installs (msiexec /qn) never show them.
+type Wizard struct {
+	// Enabled turns the wizard on; default true. When false the installer
+	// shows only a small progress window.
+	Enabled *bool `yaml:"enabled"`
+	// License is an optional .rtf or .txt file. When set, the wizard has a
+	// license page that must be accepted.
+	License string `yaml:"license"`
+	// ChooseFolder adds a page to pick the install folder; default true.
+	ChooseFolder *bool `yaml:"chooseFolder"`
+}
+
+// On reports whether the wizard is enabled.
+func (w Wizard) On() bool { return w.Enabled == nil || *w.Enabled }
+
+// ChooseFolderOn reports whether the wizard has the folder page.
+func (w Wizard) ChooseFolderOn() bool { return w.ChooseFolder == nil || *w.ChooseFolder }
 
 // Property is a public installer property that can be set on the command
 // line for silent installs (msiexec /i app.msi SERVER_URL=https://...).
@@ -290,6 +310,25 @@ func (p *Project) Validate() error {
 			add("properties[%d]: duplicate property %q", i, pr.Name)
 		}
 		seenProp[pr.Name] = true
+	}
+
+	if p.Wizard.License != "" {
+		switch strings.ToLower(filepath.Ext(p.Wizard.License)) {
+		case ".rtf", ".txt":
+			if _, err := os.Stat(p.Abs(p.Wizard.License)); err != nil {
+				add("wizard.license: %v", err)
+			}
+		default:
+			add("wizard.license must be a .rtf or .txt file")
+		}
+		if !p.Wizard.On() {
+			add("wizard.license is set but wizard.enabled is false")
+		}
+	}
+	for i, pr := range p.Properties {
+		if pr.Name == "INSTALLFOLDER" || strings.HasSuffix(pr.Name, "_SAVED") {
+			add("properties[%d].name %q is reserved by the installer", i, pr.Name)
+		}
 	}
 
 	// The Linux MSI compiler (wixl) silently drops non-Latin text, so reject
