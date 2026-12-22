@@ -335,12 +335,41 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 		comp.add(el("RegistryValue", "Root", regRoot, "Key", productKey,
 			"Name", "InstallFolder", "Type", "string", "Value", "[INSTALLFOLDER]", "KeyPath", "yes"))
 		installDir.add(comp)
-		for _, pr := range p.Properties {
-			prop := el("Property", "Id", pr.Name)
-			if pr.Default != "" {
-				prop.attrs = append(prop.attrs, [2]string{"Value", pr.Default})
+		// A stored property keeps its value across upgrades and repairs: the
+		// value on the command line wins, then the one saved in the registry
+		// by an earlier install, then the default. A property with a value in
+		// the Property table could not tell "not given" from "default".
+		uiSeq, execSeq := el("InstallUISequence"), el("InstallExecuteSequence")
+		prev := "AppSearch"
+		schedule := func(action, condition string) {
+			for _, seq := range []*node{uiSeq, execSeq} {
+				c := el("Custom", "Action", action, "After", prev)
+				c.text = condition
+				seq.add(c)
 			}
-			product.add(prop)
+			prev = action
+		}
+		for _, pr := range p.Properties {
+			if !pr.Secret {
+				saved := pr.Name + "_SAVED"
+				search := el("RegistrySearch", "Id", g.id("RS", pr.Name), "Root", regRoot,
+					"Key", productKey, "Name", pr.Name, "Type", "raw")
+				if x64 {
+					search.attrs = append(search.attrs, [2]string{"Win64", "yes"})
+				}
+				product.add(el("Property", "Id", saved).add(search))
+				action := g.id("CA_SAVED", pr.Name)
+				product.add(el("CustomAction", "Id", action, "Property", pr.Name, "Value", "["+saved+"]"))
+				schedule(action, "NOT "+pr.Name+" AND "+saved)
+			}
+			if pr.Default != "" {
+				action := g.id("CA_DEFAULT", pr.Name)
+				product.add(el("CustomAction", "Id", action, "Property", pr.Name, "Value", pr.Default))
+				schedule(action, "NOT "+pr.Name)
+			}
+		}
+		if len(uiSeq.children) > 0 {
+			product.add(uiSeq, execSeq)
 		}
 		if len(hidden) > 0 {
 			product.add(el("Property", "Id", "MsiHiddenProperties", "Value", strings.Join(hidden, ";")))

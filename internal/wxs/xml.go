@@ -11,6 +11,7 @@ type node struct {
 	name     string
 	attrs    [][2]string
 	children []*node
+	text     string // text content; used only when there are no children
 }
 
 func el(name string, attrs ...string) *node {
@@ -35,6 +36,12 @@ func (n *node) write(b *strings.Builder, depth int) {
 		b.WriteString(" " + a[0] + `="`)
 		xml.EscapeText(b, []byte(a[1]))
 		b.WriteString(`"`)
+	}
+	if len(n.children) == 0 && n.text != "" {
+		b.WriteString(">")
+		xml.EscapeText(b, []byte(n.text))
+		b.WriteString("</" + n.name + ">\n")
+		return
 	}
 	if len(n.children) == 0 {
 		b.WriteString(" />\n")

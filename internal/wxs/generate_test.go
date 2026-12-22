@@ -233,6 +233,17 @@ shortcuts:
 				if !strings.Contains(props, "WIX_UPGRADE_DETECTED;SERVER_URL") {
 					t.Error("SERVER_URL is not a secure property")
 				}
+				// Settings survive an upgrade: saved value, then default.
+				if !strings.Contains(msiTable(t, msi, "RegLocator"), "SERVER_URL") {
+					t.Error("no registry search for the saved SERVER_URL")
+				}
+				seq := msiTable(t, msi, "InstallExecuteSequence")
+				if !strings.Contains(seq, "NOT SERVER_URL AND SERVER_URL_SAVED") || !strings.Contains(seq, "\tNOT SERVER_URL\t") {
+					t.Errorf("saved/default actions not scheduled:\n%s", seq)
+				}
+				if strings.Contains(props, "SERVER_URL\thttps://localhost") {
+					t.Error("default must not be in the Property table, or a saved value could never win")
+				}
 				if !strings.Contains(msiTable(t, msi, "ServiceInstall"), "TestAgent") {
 					t.Error("service missing")
 				}

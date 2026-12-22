@@ -18,7 +18,7 @@ func main() {
 		text += "Could not read settings: " + err.Error()
 	} else {
 		defer k.Close()
-		for _, name := range []string{"InstallFolder", "SERVER_URL", "Edition"} {
+		for _, name := range []string{"Version", "InstallFolder", "SERVER_URL", "Edition"} {
 			v, _, _ := k.GetStringValue(name)
 			text += fmt.Sprintf("%s = %s\n", name, v)
 		}
