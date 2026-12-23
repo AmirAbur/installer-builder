@@ -321,7 +321,7 @@ func TestWizardVariants(t *testing.T) {
 func TestLicenseRTF(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "l.txt")
 	os.WriteFile(path, []byte("a {b} c\\d\nnext"), 0o644)
-	got, err := licenseRTF(path)
+	got, err := licenseRTF(path, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -488,6 +488,70 @@ properties:
 	} {
 		if !hasRow(events, want...) {
 			t.Errorf("event missing: %v", want)
+		}
+	}
+}
+
+func TestHebrew(t *testing.T) {
+	yaml := strings.Replace(base, "name: Test App", "name: אפליקציית בדיקה\n  language: he", 1)
+	if yaml == base {
+		t.Fatal("base project has no name to replace")
+	}
+	files := map[string]string{}
+	for k, v := range appFiles {
+		files[k] = v
+	}
+	files["license.txt"] = "הסכם\nLicense"
+	files["app/מדריך.txt"] = "x"
+	msi := buildProject(t, yaml+`
+files:
+  - source: app/*
+wizard:
+  license: license.txt
+properties:
+  - name: URL
+    prompt: כתובת השרת
+    required: true
+  - name: KEY
+    prompt: API key
+actions:
+  - name: setup
+    run: cmd.exe /c echo שלום
+`, files)
+
+	if v := msiTable(t, msi, "Property"); !hasRow(v, "ProductName", "אפליקציית בדיקה") || !hasRow(v, "ProductLanguage", "1037") {
+		t.Errorf("product name or language is wrong:\n%s", v)
+	}
+	if v := msiTable(t, msi, "File"); !strings.Contains(v, "\tמדריך.txt\t") {
+		t.Errorf("file name is wrong:\n%s", v)
+	}
+	if v := msiTable(t, msi, "CustomAction"); !strings.Contains(v, "echo שלום") {
+		t.Errorf("command is wrong:\n%s", v)
+	}
+	controls := msiTable(t, msi, "Control")
+	for _, want := range []string{"כתובת השרת *:", "API key:", "ברוכים הבאים", `\u1492?`} {
+		if !strings.Contains(controls, want) {
+			t.Errorf("wizard has no %q", want)
+		}
+	}
+	// Windows drops the text after a property with a Hebrew value.
+	if strings.Contains(controls, "[ProductName]") {
+		t.Error("wizard texts still refer to [ProductName]")
+	}
+	// Next was at 236 of 370, 56 wide; mirrored it is at 78.
+	if !hasRow(controls, "WelcomeDlg", "Next", "PushButton", "78", "243", "56") {
+		t.Error("layout is not mirrored")
+	}
+	out, err := exec.Command("msiinfo", "tables", msi).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, table := range strings.Fields(string(out)) {
+		if strings.HasPrefix(table, "_") || table == "Binary" {
+			continue
+		}
+		if strings.Contains(msiTable(t, msi, table), "~U0") {
+			t.Errorf("table %s still has encoded text", table)
 		}
 	}
 }

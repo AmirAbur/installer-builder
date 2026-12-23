@@ -3,6 +3,8 @@ package wxs
 import (
 	"encoding/xml"
 	"strings"
+
+	"github.com/AmirAbur/installer-builder/internal/build"
 )
 
 // node is a minimal XML element; attributes keep insertion order so the
@@ -32,19 +34,23 @@ func (n *node) add(children ...*node) *node {
 
 func (n *node) write(b *strings.Builder, depth int) {
 	if n.raw != "" {
-		b.WriteString(n.raw)
+		b.WriteString(build.EncodeText(n.raw))
 		return
 	}
 	indent := strings.Repeat("  ", depth)
 	b.WriteString(indent + "<" + n.name)
 	for _, a := range n.attrs {
 		b.WriteString(" " + a[0] + `="`)
-		xml.EscapeText(b, []byte(a[1]))
+		value := a[1]
+		if a[0] != "Source" && a[0] != "SourceFile" { // paths on this machine
+			value = build.EncodeText(value)
+		}
+		xml.EscapeText(b, []byte(value))
 		b.WriteString(`"`)
 	}
 	if len(n.children) == 0 && n.text != "" {
 		b.WriteString(">")
-		xml.EscapeText(b, []byte(n.text))
+		xml.EscapeText(b, []byte(build.EncodeText(n.text)))
 		b.WriteString("</" + n.name + ">\n")
 		return
 	}

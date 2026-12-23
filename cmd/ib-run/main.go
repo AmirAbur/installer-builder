@@ -20,6 +20,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/sys/windows"
 )
@@ -61,6 +62,9 @@ func run() int {
 		os.MkdirAll(filepath.Dir(logPath), 0o755)
 		if f, err := os.OpenFile(logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
 			defer f.Close()
+			if info, err := f.Stat(); err == nil && info.Size() == 0 {
+				f.WriteString("\ufeff") // tells Notepad and others it is UTF-8
+			}
 			out = f
 		}
 	}
@@ -84,10 +88,11 @@ func run() int {
 		logf("cannot find %q: %v", program, err)
 		return 1
 	}
+	output := &oemWriter{out}
 	cmd := &exec.Cmd{
 		Path:   path,
-		Stdout: out,
-		Stderr: out,
+		Stdout: output,
+		Stderr: output,
 		SysProcAttr: &syscall.SysProcAttr{
 			CmdLine:       command,
 			HideWindow:    true,
@@ -107,6 +112,26 @@ func run() int {
 		logf("could not run: %v", err)
 		return 1
 	}
+}
+
+// oemWriter turns a program's output into UTF-8. Console programs write in
+// the system's OEM codepage; output that is already UTF-8 is kept.
+type oemWriter struct{ w io.Writer }
+
+func (o *oemWriter) Write(p []byte) (int, error) {
+	const cpOEM = 1
+	if len(p) == 0 || utf8.Valid(p) {
+		return o.w.Write(p)
+	}
+	wide := make([]uint16, len(p))
+	n, err := windows.MultiByteToWideChar(cpOEM, 0, &p[0], int32(len(p)), &wide[0], int32(len(wide)))
+	if err != nil {
+		return o.w.Write(p)
+	}
+	if _, err := io.WriteString(o.w, windows.UTF16ToString(wide[:n])); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
 
 // firstToken returns the program name at the start of a command line,

@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -40,6 +39,8 @@ type Product struct {
 	UpgradeCode string `yaml:"upgradeCode"`
 	Description string `yaml:"description"`
 	Icon        string `yaml:"icon"`
+	// Language of the wizard: en (default) or he (Hebrew, right to left).
+	Language string `yaml:"language"`
 }
 
 type Install struct {
@@ -169,6 +170,9 @@ func Load(path string) (*Project, error) {
 }
 
 func (p *Project) applyDefaults() {
+	if p.Product.Language == "" {
+		p.Product.Language = "en"
+	}
 	if p.Install.Scope == "" {
 		p.Install.Scope = "perMachine"
 	}
@@ -413,37 +417,10 @@ func (p *Project) Validate() error {
 		}
 	}
 
-	// The Linux MSI compiler (wixl) silently drops non-Latin text, so reject
-	// it here instead of building an installer with empty names.
-	text := map[string]string{
-		"product.name": p.Product.Name, "product.manufacturer": p.Product.Manufacturer,
-		"product.description": p.Product.Description, "install.folder": p.Install.Folder,
-	}
-	for i, s := range p.Shortcuts {
-		text[fmt.Sprintf("shortcuts[%d].name", i)] = s.Name
-		text[fmt.Sprintf("shortcuts[%d].arguments", i)] = s.Arguments
-	}
-	for i, r := range p.Registry {
-		text[fmt.Sprintf("registry[%d]", i)] = r.Key + r.Name + r.Value
-	}
-	for i, s := range p.Services {
-		text[fmt.Sprintf("services[%d]", i)] = s.DisplayName + s.Description + s.Arguments
-	}
-	for i, pr := range p.Properties {
-		text[fmt.Sprintf("properties[%d]", i)] = pr.Default + pr.Prompt
-	}
-	for i, a := range p.Actions {
-		text[fmt.Sprintf("actions[%d]", i)] = a.Run + a.Undo
-	}
-	var bad []string
-	for field, v := range text {
-		if !IsASCII(v) {
-			bad = append(bad, field)
-		}
-	}
-	sort.Strings(bad)
-	for _, field := range bad {
-		add("%s: only English letters, digits and symbols are supported for now (no Hebrew or other non-Latin text)", field)
+	switch p.Product.Language {
+	case "en", "he":
+	default:
+		add("product.language must be en or he")
 	}
 
 	return errors.Join(errs...)

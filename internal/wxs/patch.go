@@ -54,6 +54,9 @@ func SecureProperties(p *project.Project) []string {
 func Patch(p *project.Project) (build.Patch, error) {
 	patch := build.Patch{
 		SecureProps: SecureProperties(p),
+		ProductName: p.Product.Name,
+		Subject:     firstNonEmpty(p.Product.Description, p.Product.Name),
+		Author:      p.Product.Manufacturer,
 		Rows:        map[string][][]string{},
 	}
 
@@ -101,6 +104,20 @@ func Patch(p *project.Project) (build.Patch, error) {
 			return patch, err
 		}
 		patch.TabOrder = ui.tabOrder
+		if p.Product.Language == "he" {
+			lang := &build.Language{LCID: 1037, Text: map[string]string{}, Keep: map[string]bool{}, RightToLeft: true}
+			for english, hebrew := range hebrewText {
+				lang.Text[build.Key(english)] = hebrew
+			}
+			for _, pr := range p.Properties {
+				lang.Keep["Label_"+pr.Name] = true
+			}
+			patch.Language = lang
+			patch.Rows["ActionText"] = append(patch.Rows["ActionText"], hebrewActions...)
+			for _, a := range p.Actions {
+				patch.Rows["ActionText"] = append(patch.Rows["ActionText"], []string{"IbAct_" + a.Name, "מריץ פעולת הגדרה"})
+			}
+		}
 		for _, pw := range ui.passwords {
 			patch.Controls = append(patch.Controls, build.ControlPatch{
 				Dialog: pw[0], Control: pw[1], AddAttributes: passwordAttribute,

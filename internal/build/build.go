@@ -30,7 +30,29 @@ type Patch struct {
 	// TabOrder lists, per dialog, its controls in the order the Tab key
 	// visits them. The first one has the focus when the dialog opens.
 	TabOrder map[string][]string
+	// ProductName is written into the wizard's texts in place of
+	// [ProductName] when it is not plain ASCII.
+	ProductName string
+	// Subject and Author go into the file's summary information.
+	Subject, Author string
+	// Language translates the wizard; nil leaves it in English.
+	Language *Language
 }
+
+// Language is a translation of the wizard.
+type Language struct {
+	LCID int // Windows language number
+	// Text maps an English text without its spaces (see Key) to the
+	// translation.
+	Text map[string]string
+	// Keep names controls whose text comes from the project and is
+	// therefore not translated.
+	Keep        map[string]bool
+	RightToLeft bool
+}
+
+// Key returns the key of an English text in Language.Text.
+func Key(english string) string { return textKey(english) }
 
 // ControlPatch changes one control of a dialog.
 type ControlPatch struct {
@@ -80,6 +102,28 @@ func MSI(wxsSource, outPath, arch string, patch Patch) error {
 		return fmt.Errorf("wixl failed: %v\n%s", err, out)
 	}
 
+	// Put back the text wixl cannot carry. UTF-8 is set only when needed.
+	utf8 := patch.Language != nil || !isASCII(patch.Subject+patch.Author) || tokenRe.MatchString(wxsSource)
+	for _, rows := range patch.Rows {
+		for _, row := range rows {
+			utf8 = utf8 || !isASCII(strings.Join(row, ""))
+		}
+	}
+	if utf8 {
+		idt := filepath.Join(tmp, "_ForceCodepage.idt")
+		if err := os.WriteFile(idt, []byte("\r\n\r\n65001\t_ForceCodepage\r\n"), 0o644); err != nil {
+			return err
+		}
+		if out, err := exec.Command("msibuild", msi, "-i", idt).CombinedOutput(); err != nil {
+			return fmt.Errorf("set codepage: %v\n%s", err, out)
+		}
+	}
+	if tokenRe.MatchString(wxsSource) {
+		if err := decodeTables(tmp, msi); err != nil {
+			return err
+		}
+	}
+
 	// Property names are validated as [A-Z0-9_], so they are safe in the query.
 	query := fmt.Sprintf("UPDATE `Property` SET `Value` = '%s' WHERE `Property` = 'SecureCustomProperties'",
 		strings.Join(patch.SecureProps, ";"))
@@ -111,8 +155,9 @@ func MSI(wxsSource, outPath, arch string, patch Patch) error {
 	}
 	if len(patch.Controls) > 0 || len(patch.TabOrder) > 0 {
 		err := editTable(tmp, msi, "Control", func(t *table) error {
-			next := t.col("Control_Next")
+			next, text := t.col("Control_Next"), t.col("Text")
 			for _, row := range t.rows {
+				row[text] = strayRe.ReplaceAllString(row[text], "")
 				if _, ok := patch.TabOrder[row[0]]; ok {
 					row[next] = "" // the compiler's own order is replaced whole
 				}
@@ -161,11 +206,69 @@ func MSI(wxsSource, outPath, arch string, patch Patch) error {
 		}
 	}
 
+	if patch.Language != nil {
+		if err := localize(tmp, msi, patch.Language); err != nil {
+			return err
+		}
+	}
+
+	if !isASCII(patch.ProductName) {
+		if err := inlineProductName(tmp, msi, patch.ProductName); err != nil {
+			return err
+		}
+	}
+
+	if utf8 {
+		platform, lcid := "x64", 1033
+		if arch == "x86" {
+			platform = "Intel"
+		}
+		if patch.Language != nil {
+			lcid = patch.Language.LCID
+		}
+		template := fmt.Sprintf("%s;%d", platform, lcid)
+		if out, err := exec.Command("msibuild", msi, "-s", patch.Subject, patch.Author, template).CombinedOutput(); err != nil {
+			return fmt.Errorf("set summary information: %v\n%s", err, out)
+		}
+	}
 	data, err := os.ReadFile(msi)
 	if err != nil {
 		return err
 	}
+	if utf8 {
+		if err := setSummaryUTF8(data); err != nil {
+			return err
+		}
+	}
 	return os.WriteFile(outPath, data, 0o644)
+}
+
+// decodeTables puts back the encoded text in every table.
+func decodeTables(dir, msi string) error {
+	out, err := exec.Command("msiinfo", "tables", msi).Output()
+	if err != nil {
+		return fmt.Errorf("list tables: %w", err)
+	}
+	for _, name := range strings.Fields(string(out)) {
+		// Tables that start with _ are not real ones, and those that hold
+		// files have no text.
+		if strings.HasPrefix(name, "_") || name == "Binary" || name == "Icon" {
+			continue
+		}
+		cmd := exec.Command("msiinfo", "export", msi, name)
+		cmd.Dir = dir
+		data, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("export table %s: %w", name, err)
+		}
+		if !tokenRe.Match(data) {
+			continue
+		}
+		if err := editTable(dir, msi, name, func(t *table) error { decodeTable(t); return nil }); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // table is an MSI table in its text form (.idt): three header lines, then

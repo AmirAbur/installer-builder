@@ -26,9 +26,6 @@ type InstalledFile struct {
 func CollectFiles(p *project.Project) ([]InstalledFile, error) {
 	byDest := map[string]InstalledFile{}
 	addFile := func(src, dest string) error {
-		if !project.IsASCII(dest) {
-			return fmt.Errorf("%s: file and folder names with non-Latin characters are not supported for now", dest)
-		}
 		key := strings.ToLower(dest) // Windows paths are case-insensitive
 		if prev, ok := byDest[key]; ok && prev.Source != src {
 			return fmt.Errorf("%s and %s are both installed as %s", prev.Source, src, dest)
@@ -132,13 +129,17 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 	perUser := p.Install.Scope == "perUser"
 	productKey := `Software\` + p.Product.Manufacturer + `\` + p.Product.Name
 
+	language, downgrade := "1033", "A newer version of [ProductName] is already installed."
+	if p.Product.Language == "he" {
+		language, downgrade = "1037", "גרסה חדשה יותר של [ProductName] כבר מותקנת."
+	}
 	product := el("Product",
 		"Id", "*",
 		"Name", p.Product.Name,
 		"Manufacturer", p.Product.Manufacturer,
 		"Version", p.Product.Version,
 		"UpgradeCode", strings.ToUpper(strings.Trim(p.Product.UpgradeCode, "{}")),
-		"Language", "1033",
+		"Language", language,
 		"Codepage", "1252",
 	)
 	pkg := el("Package",
@@ -147,13 +148,14 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 		"InstallScope", p.Install.Scope,
 		"Description", firstNonEmpty(p.Product.Description, p.Product.Name),
 		"Manufacturer", p.Product.Manufacturer,
+		"Comments", "This installer database contains the logic and data required to install the product.",
 		"SummaryCodepage", "1252",
-		"Languages", "1033",
+		"Languages", language,
 	)
 	// The platform (x64/x86) is passed to the compiler, not set here.
 	product.add(pkg,
 		el("Media", "Id", "1", "Cabinet", "product.cab", "EmbedCab", "yes"),
-		el("MajorUpgrade", "DowngradeErrorMessage", "A newer version of [ProductName] is already installed."),
+		el("MajorUpgrade", "DowngradeErrorMessage", downgrade),
 	)
 	if perUser {
 		product.add(el("Property", "Id", "ALLUSERS", "Value", "2"),

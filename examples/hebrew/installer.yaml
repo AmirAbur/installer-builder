@@ -1,0 +1,39 @@
+# התקנה בעברית: אשף מימין לשמאל, שמות וקבצים בעברית.
+# משתמש בקבצים של examples/demo, לכן בונים קודם אותו (build.sh).
+product:
+  name: אפליקציית הדגמה
+  manufacturer: Demo Co
+  version: 1.0.0
+  upgradeCode: 9B1E4D77-52C3-4E0A-8F16-7A3C5D2E9B41
+  description: אפליקציית הדגמה בעברית
+  language: he
+
+install:
+  folder: Demo Co\Hebrew Demo
+
+files:
+  - source: ../demo/app/*
+  - source: app/*
+
+shortcuts:
+  - name: אפליקציית הדגמה
+    target: bin/DemoApp.exe
+  - name: אפליקציית הדגמה
+    target: bin/DemoApp.exe
+    location: desktop
+
+wizard:
+  license: license.txt
+
+properties:
+  - name: SERVER_URL
+    default: https://localhost
+    prompt: כתובת השרת
+    required: true
+  - name: ENROLL_KEY
+    secret: true
+    prompt: מפתח רישום
+
+actions:
+  - name: configure
+    run: cmd.exe /c echo כתובת השרת "[SERVER_URL]" והתיקייה "[INSTALLFOLDER]"

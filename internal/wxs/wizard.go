@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
+	"unicode/utf8"
 
 	"github.com/AmirAbur/installer-builder/internal/project"
 )
@@ -126,7 +128,7 @@ func buildWizard(p *project.Project) (*wizardUI, error) {
 	// required holds, per settings page, the properties that must be filled in.
 	required := map[string][]string{}
 	if p.Wizard.License != "" {
-		rtf, err := licenseRTF(p.Abs(p.Wizard.License))
+		rtf, err := licenseRTF(p.Abs(p.Wizard.License), p.Product.Language == "he")
 		if err != nil {
 			return nil, fmt.Errorf("wizard.license: %w", err)
 		}
@@ -244,21 +246,36 @@ func buildWizard(p *project.Project) (*wizardUI, error) {
 
 // licenseRTF returns the license as RTF, the only format the license box
 // shows. A .rtf file is used as it is; a .txt file is converted.
-func licenseRTF(path string) (string, error) {
+func licenseRTF(path string, rtl bool) (string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	text := string(data)
-	if !project.IsASCII(text) {
-		return "", fmt.Errorf("%s: only English text is supported for now", filepath.Base(path))
-	}
+	text := strings.TrimPrefix(string(data), "\ufeff")
 	if strings.EqualFold(filepath.Ext(path), ".rtf") {
+		if !project.IsASCII(text) {
+			return "", fmt.Errorf("%s: not a standard RTF file; save it again from Word or WordPad", filepath.Base(path))
+		}
 		// Line breaks mean nothing in RTF, and the build cannot edit a
 		// table that has them.
 		return strings.NewReplacer("\r", "", "\n", "", "\t", " ").Replace(strings.TrimSpace(text)), nil
 	}
+	if !utf8.ValidString(text) {
+		return "", fmt.Errorf("%s: must be saved as UTF-8", filepath.Base(path))
+	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	r := strings.NewReplacer(`\`, `\\`, "{", `\{`, "}", `\}`, "\n", `\par `, "\t", `\tab `)
-	return `{\rtf1\ansi\deff0{\fonttbl{\f0 Tahoma;}}\fs18 ` + r.Replace(strings.TrimSpace(text)) + `}`, nil
+	var body strings.Builder
+	for _, c := range utf16.Encode([]rune(r.Replace(strings.TrimSpace(text)))) {
+		if c < 128 {
+			body.WriteByte(byte(c))
+		} else {
+			fmt.Fprintf(&body, `\u%d?`, int16(c))
+		}
+	}
+	paragraph := ""
+	if rtl {
+		paragraph = `\rtlpar\qr\rtlch`
+	}
+	return `{\rtf1\ansi\deff0{\fonttbl{\f0 Tahoma;}}` + paragraph + `\fs18 ` + body.String() + `}`, nil
 }
