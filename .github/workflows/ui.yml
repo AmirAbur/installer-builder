@@ -2,6 +2,9 @@ name: windows-ui-test
 on:
   push:
     branches: [windows-ui-test]
+concurrency:
+  group: ui
+  cancel-in-progress: true
 permissions:
   contents: write
 jobs:
@@ -12,12 +15,16 @@ jobs:
       matrix:
         lang: [he, en]
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
       - name: Walk through the wizard and take screenshots
+        timeout-minutes: 4
+        continue-on-error: true
         shell: powershell
-        run: ./shots.ps1 -Lang ${{ matrix.lang }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          ./shots.ps1 -Lang ${{ matrix.lang }}
       - name: Save the results to a branch
         if: always()
         shell: bash

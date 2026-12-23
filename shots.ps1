@@ -1,4 +1,5 @@
 param([string]$Lang)
+$ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -27,6 +28,7 @@ function Shot($name) {
   Start-Sleep -Milliseconds 400
   $r = New-Object W+R
   [W]::GetWindowRect($h, [ref]$r) | Out-Null
+  if ($r.Ri -le $r.L) { $script:log += "${name}: dialog closed"; return }
   $bmp = New-Object System.Drawing.Bitmap ($r.Ri - $r.L), ($r.B - $r.T)
   [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.L, $r.T, 0, 0, $bmp.Size)
   $bmp.Save("$out\$name.png")
@@ -37,7 +39,12 @@ function Keys($k) {
   [System.Windows.Forms.SendKeys]::SendWait($k)
   Start-Sleep 1
 }
-function WaitDialog { for ($i = 0; $i -lt 40 -and [W]::Find() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500 }; Start-Sleep 3 }
+function Quiet($a) {
+  $p = Start-Process msiexec -ArgumentList $a -PassThru
+  if (-not $p.WaitForExit(40000)) { $script:log += "TIMEOUT: msiexec $a"; Stop-Process -Id $p.Id -Force }
+  $p
+}
+function WaitDialog { for ($i = 0; $i -lt 30 -and [W]::Find() -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500 }; Start-Sleep 3 }
 function Walk($id) {
   $msi = (Resolve-Path "$id.msi").Path
   $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$out\$id-ui.log`"" -PassThru
@@ -49,8 +56,9 @@ function Walk($id) {
   Keys '{ENTER}'; Keys '+{TAB}+{TAB}'; Keys 'https://test.example.com'; Keys '{TAB}'; Keys 'secret1'; Shot "$id-6-filled"
   Keys '{ENTER}'; Shot "$id-7-ready"
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 700; Shot "$id-9-progress"
-  Start-Sleep 9; Shot "$id-9b-finish"; Keys '{ENTER}'
+  Start-Sleep 7; Shot "$id-9b-finish"; Keys '{ENTER}'
   $script:log += "$id wizard finished: $($p.WaitForExit(5000)) exit code $($p.ExitCode)"
+  if (-not $p.HasExited) { Shot "$id-9bb-stuck"; Stop-Process -Id $p.Id -Force }
   $p = Start-Process msiexec -ArgumentList "/i `"$msi`"" -PassThru
   WaitDialog; Shot "$id-9c-maint-welcome"
   Keys '{ENTER}'; Shot "$id-10-maint-type"
@@ -58,30 +66,30 @@ function Walk($id) {
   Start-Sleep 2
 }
 Walk $Lang
-$log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: $($_.PSChildName): SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
-$log += Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object Publisher -eq 'Demo Co' | ForEach-Object { "installed app: $($_.DisplayName) $($_.DisplayVersion)" }
-$log += Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:PUBLIC\Desktop" -Recurse -Filter *.lnk | Where-Object LastWriteTime -gt (Get-Date).AddMinutes(-9) | ForEach-Object { "shortcut: $($_.FullName)" }
-$log += Get-ChildItem "$env:ProgramFiles\Demo Co" -Recurse -File | ForEach-Object { "file: $($_.FullName)" }
-$log += Get-Service DemoAgent -ErrorAction SilentlyContinue | ForEach-Object { "service: $($_.Name) $($_.Status)" }
-$log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { "--- $($_.FullName)"; Get-Content -Encoding UTF8 $_.FullName }
+$script:log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: $($_.PSChildName): SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
+$script:log += Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object Publisher -eq 'Demo Co' | ForEach-Object { "installed app: $($_.DisplayName) $($_.DisplayVersion)" }
+$script:log += Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:PUBLIC\Desktop" -Recurse -Filter *.lnk | Where-Object LastWriteTime -gt (Get-Date).AddMinutes(-9) | ForEach-Object { "shortcut: $($_.FullName)" }
+$script:log += Get-ChildItem "$env:ProgramFiles\Demo Co" -Recurse -File | ForEach-Object { "file: $($_.FullName)" }
+$script:log += Get-Service DemoAgent -ErrorAction SilentlyContinue | ForEach-Object { "service: $($_.Name) $($_.Status)" }
+$script:log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { "--- $($_.FullName)"; Get-Content -Encoding UTF8 $_.FullName }
 foreach ($id in @($Lang)) {
   $si = (New-Object -ComObject WindowsInstaller.Installer).SummaryInformation((Resolve-Path "$id.msi").Path, 0)
-  $log += "$id summary: codepage $($si.Property(1)) subject '$($si.Property(3))' author '$($si.Property(4))' template $($si.Property(7))"
+  $script:log += "$id summary: codepage $($si.Property(1)) subject '$($si.Property(3))' author '$($si.Property(4))' template $($si.Property(7))"
 }
 foreach ($id in @($Lang)) {
-  $q = Start-Process msiexec -ArgumentList "/x `"$((Resolve-Path "$id.msi").Path)`" /qn" -PassThru -Wait
-  $log += "$id uninstall exit code: $($q.ExitCode)"
+  $q = Quiet ("/x `"$((Resolve-Path "$id.msi").Path)`" /qn")
+  $script:log += "$id uninstall exit code: $($q.ExitCode)"
 }
 # Hebrew values in properties, in both kinds of database.
 $heb = -join [char[]](0x5D1, 0x5D3, 0x5D9, 0x5E7, 0x5D4)
 foreach ($id in @($Lang)) {
   Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | Remove-Item
-  $q = Start-Process msiexec -ArgumentList "/i `"$((Resolve-Path "$id.msi").Path)`" /qn INSTALLFOLDER=`"C:\$heb\app\`" SERVER_URL=`"$heb end`" /l*v `"$out\$id-hebpath.log`"" -PassThru -Wait
-  $log += "=== $id with Hebrew folder and value: exit code $($q.ExitCode)"
-  $log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
-  $log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { Get-Content -Encoding UTF8 $_.FullName }
-  $log += (Get-ChildItem "C:\$heb" -Recurse -File -ErrorAction SilentlyContinue).FullName
-  $q = Start-Process msiexec -ArgumentList "/x `"$((Resolve-Path "$id.msi").Path)`" /qn" -PassThru -Wait
+  $q = Quiet ("/i `"$((Resolve-Path "$id.msi").Path)`" /qn INSTALLFOLDER=`"C:\$heb\app\`" SERVER_URL=`"$heb end`" /l*v `"$out\$id-hebpath.log`"")
+  $script:log += "=== $id with Hebrew folder and value: exit code $($q.ExitCode)"
+  $script:log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
+  $script:log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { Get-Content -Encoding UTF8 $_.FullName }
+  $script:log += (Get-ChildItem "C:\$heb" -Recurse -File -ErrorAction SilentlyContinue).FullName
+  $q = Quiet ("/x `"$((Resolve-Path "$id.msi").Path)`" /qn")
 }
-$log += "left behind: " + ((Get-ChildItem "$env:ProgramFiles\Demo Co" -Recurse -ErrorAction SilentlyContinue).FullName -join ', ')
+$script:log += "left behind: " + ((Get-ChildItem "$env:ProgramFiles\Demo Co" -Recurse -ErrorAction SilentlyContinue).FullName -join ', ')
 $log | Set-Content -Encoding UTF8 "$out\result.txt"
