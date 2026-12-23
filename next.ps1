@@ -28,14 +28,23 @@ public class B {
 function State($n) { "${n}: $([B]::All([W]::Find()))" | Log; Shot $n }
 $next = -join [char[]](0x5D4, 0x5D1, 0x5D0)
 function Next { [B]::Btn([W]::Find(), $next) }
-foreach ($v in 'cond', 'combo', 'plain') {
-  $p = Start-Process msiexec -ArgumentList "/i `"$((Resolve-Path "$v.msi").Path)`"" -PassThru
-  WaitDialog; Keys '{ENTER}'; Keys ' '; Keys '{ENTER}'; Keys '{ENTER}'
-  State "he-$v-1-open"
-  if ($v -eq 'plain') { [B]::Enable((Next), $false); State "he-$v-1b-disabled-from-outside" }
-  Keys 'http'; State "he-$v-2-typed"
-  if ($v -eq 'plain') { [B]::Enable((Next), $true); State "he-$v-2b-enabled-from-outside" }
-  [B]::Click((Next)); Start-Sleep 1; State "he-$v-3-clicked-next"
-  Stop-Process -Id $p.Id -Force; Start-Sleep 1
-}
+function Helper { "helper processes: $(@(Get-Process | Where-Object { $_.ProcessName -like 'MSI*.tmp' -or $_.ProcessName -like 'ib-run*' }).Count), temp files: $(@(Get-ChildItem $env:TEMP -Filter 'MSI*.tmp' -ErrorAction SilentlyContinue).Count)" | Log }
+$msi = (Resolve-Path new.msi).Path
+$p = Start-Process msiexec -ArgumentList "/i `"$msi`" /l*v `"$out\ui.log`"" -PassThru
+WaitDialog; Helper; Keys '{ENTER}'; Keys ' '; Keys '{ENTER}'; Keys '{ENTER}'
+State "he-1-open"
+Keys 'http://a'; State "he-2-first-field"
+Keys '{TAB}'; Keys 'k'; State "he-3-both-fields"
+Keys '{BACKSPACE}'; State "he-4-secret-cleared"
+[B]::Click((Next)); Start-Sleep 1; State "he-5-clicked-while-off"
+Keys 'key1'; State "he-6-filled"
+[B]::Click((Next)); Start-Sleep 1; State "he-7-next-page"
+Keys '%x'; Shot "he-7b"
+$back = -join [char[]](0x5D4, 0x5E7, 0x5D5, 0x5D3, 0x5DD)
+[B]::Click([B]::Btn([W]::Find(), $back)); Start-Sleep 1; State "he-8-back"
+[B]::Click((Next)); Start-Sleep 1; Keys '{ENTER}'; Start-Sleep 6; Shot "he-9-finish"; Helper; Keys '{ENTER}'
+"finished: $($p.WaitForExit(5000)) exit $($p.ExitCode)" | Log; Start-Sleep 1; Helper
+Get-ItemProperty 'HKLM:\Software\Demo Co\*' | ForEach-Object { "registry: SERVER_URL=$($_.SERVER_URL)" } | Log
+$q = Quiet "/x `"$msi`" /qn"; "uninstall $($q.ExitCode)" | Log
+$p = Start-Process msiexec -ArgumentList "/i `"$msi`"" -PassThru; WaitDialog; Keys '{ESC}'; Shot "he-10-cancel"; Keys '{TAB}'; Keys '{ENTER}'; Shot "he-11"; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; Start-Sleep 2; Helper
 "done" | Log
