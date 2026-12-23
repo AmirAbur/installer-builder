@@ -43,6 +43,7 @@ ib generate -o product.wxs   # כותב רק את קוד ה-WiX, בלי לבנו
 |---|---|
 | העתקת קבצים ותיקיות | `files` (קובץ, תיקייה או תבנית כמו `build/*`) |
 | קיצורי דרך | `shortcuts` (תפריט התחלה או שולחן עבודה) |
+| קיצור דרך לתוכנה של Windows | `shortcuts` עם `target` כמו `[System64Folder]WindowsPowerShell\v1.0\powershell.exe` ו־`arguments` |
 | שירותי Windows | `services` (התקנה, הפעלה, עצירה והסרה) |
 | ערכי Registry | `registry` |
 | פרמטרים להתקנה שקטה | `properties` |

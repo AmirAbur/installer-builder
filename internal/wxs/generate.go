@@ -270,9 +270,13 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 	regRoot := p.DefaultRegistryRoot()
 	shortcutComps := map[string]*node{}
 	for i, s := range p.Shortcuts {
-		fid, _, err := lookup(fmt.Sprintf("shortcuts[%d].target", i), s.Target)
-		if err != nil {
-			return "", err
+		target := s.Target // a path such as [System64Folder]notepad.exe
+		if !strings.HasPrefix(target, "[") {
+			fid, _, err := lookup(fmt.Sprintf("shortcuts[%d].target", i), target)
+			if err != nil {
+				return "", err
+			}
+			target = "[#" + fid + "]"
 		}
 		comp, ok := shortcutComps[s.Location]
 		if !ok {
@@ -298,7 +302,7 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 		comp.add(el("Shortcut",
 			"Id", g.id("SC", s.Location+":"+s.Name),
 			"Name", s.Name,
-			"Target", "[#"+fid+"]",
+			"Target", target,
 			"Arguments", s.Arguments,
 			"WorkingDirectory", "INSTALLFOLDER",
 		))

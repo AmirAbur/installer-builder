@@ -555,3 +555,18 @@ actions:
 		}
 	}
 }
+
+func TestSystemShortcut(t *testing.T) {
+	msi := buildProject(t, base+`
+files:
+  - source: app/*
+shortcuts:
+  - name: Tool
+    target: '[System64Folder]cmd.exe'
+    arguments: /c "[INSTALLFOLDER]tool.cmd"
+`, appFiles)
+	v := msiTable(t, msi, "Shortcut")
+	if !strings.Contains(v, "\t[System64Folder]cmd.exe\t/c \"[INSTALLFOLDER]tool.cmd\"\t") {
+		t.Errorf("shortcut is wrong:\n%s", v)
+	}
+}
