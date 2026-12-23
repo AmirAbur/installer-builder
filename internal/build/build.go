@@ -360,7 +360,7 @@ func editTable(dir, msi, name string, edit func(*table) error) error {
 }
 
 func sortedLines(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\r\n")
+	lines := strings.Split(strings.TrimRight(s, "\r\n"), "\r\n")
 	sort.Strings(lines[min(3, len(lines)):])
 	return strings.Join(lines, "\n")
 }

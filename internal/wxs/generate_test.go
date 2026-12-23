@@ -570,3 +570,21 @@ shortcuts:
 		t.Errorf("shortcut is wrong:\n%s", v)
 	}
 }
+
+func TestLongCommand(t *testing.T) {
+	long := "cmd.exe /c echo " + strings.Repeat("שלום ", 150) + "end"
+	msi := buildProject(t, base+`
+files:
+  - source: app/*
+actions:
+  - name: setup
+    run: `+long+`
+    undo: cmd.exe /c exit 0
+  - name: remove
+    when: uninstall
+    run: cmd.exe /c exit 0
+`, appFiles)
+	if v := msiTable(t, msi, "CustomAction"); !strings.Contains(v, long+"\t") {
+		t.Errorf("the command was cut:\n%s", v)
+	}
+}
