@@ -1,0 +1,28 @@
+﻿09:52:04 en wizard finished: True exit code 0
+09:52:12 registry: Demo App: SERVER_URL=https://test.example.com InstallFolder=C:\Program Files\Demo Co\Demo App\
+09:52:12 installed app: Demo App 1.5.0
+09:52:12 shortcut: C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Demo App\Demo App.lnk
+09:52:12 shortcut: C:\Users\Public\Desktop\Demo App.lnk
+09:52:12 file: C:\Program Files\Demo Co\Demo App\settings.json
+09:52:12 file: C:\Program Files\Demo Co\Demo App\bin\DemoAgent.exe
+09:52:12 file: C:\Program Files\Demo Co\Demo App\bin\DemoApp.exe
+09:52:12 file: C:\Program Files\Demo Co\Demo App\docs\readme.txt
+09:52:12 file: C:\Program Files\Demo Co\Demo App\scripts\configure.ps1
+09:52:13 service: DemoAgent Running
+09:52:13 --- C:\ProgramData\Demo Co\Demo App\install.log
+09:52:13 [2026-12-23 09:51:55] configure: running (command hidden because it holds a secret)
+09:52:13 Wrote config.json for server https://test.example.com
+09:52:13 [2026-12-23 09:51:56] configure: finished
+09:52:13 en summary: codepage 1252 subject 'Demo App installer' author 'Demo Co' template x64;1033
+09:52:15 en uninstall exit code: 0
+09:52:17 === en with Hebrew folder and value: exit code 0
+09:52:17 registry: SERVER_URL=בדיקה end InstallFolder=C:\בדיקה\app\
+09:52:17 [2026-12-23 09:52:15] configure: running (command hidden because it holds a secret)
+09:52:17 Wrote config.json for server ????? end
+09:52:17 [2026-12-23 09:52:15] configure: finished
+09:52:17 C:\בדיקה\app\settings.json
+09:52:17 C:\בדיקה\app\bin\DemoAgent.exe
+09:52:17 C:\בדיקה\app\bin\DemoApp.exe
+09:52:17 C:\בדיקה\app\docs\readme.txt
+09:52:17 C:\בדיקה\app\scripts\configure.ps1
+09:52:18 second uninstall exit code: 0
