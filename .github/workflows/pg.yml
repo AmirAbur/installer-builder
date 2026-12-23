@@ -13,12 +13,13 @@ jobs:
       - shell: powershell
         run: |
           mkdir out | Out-Null
-          $p = Start-Process msiexec -ArgumentList "/i `"$pwd\pg.msi`" /qn /l*v `"$pwd\out\msi.log`"" -PassThru
-          $done = $p.WaitForExit(360000)
-          "done $done exit $($p.ExitCode)" | Out-File -Encoding utf8 out\result.txt
-          Get-Content -Encoding UTF8 "$env:ProgramData\Demo Co\Pg Test\install.log" | Out-File -Append -Encoding utf8 out\result.txt
-          $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Pg Test\Tool.lnk")
-          "shortcut: $($s.TargetPath) $($s.Arguments)" | Out-File -Append -Encoding utf8 out\result.txt
+          foreach ($v in 'D:\Backups', 'D:\Backups\', 'fail') {
+            $p = Start-Process msiexec -ArgumentList "/i `"$pwd\pg.msi`" /qn LAST=`"$v`" /l*v `"$pwd\out\msi.log`"" -PassThru
+            $done = $p.WaitForExit(60000)
+            "LAST=$v done $done exit $($p.ExitCode) folder left $(Test-Path 'C:\Program Files\Demo Co\Pg Test')" | Out-File -Append -Encoding utf8 out\result.txt
+            $p = Start-Process msiexec -ArgumentList "/x `"$pwd\pg.msi`" /qn" -PassThru; $null = $p.WaitForExit(60000)
+          }
+          Get-Content -Encoding UTF8 "$env:ProgramData\Demo Co\Pg Test\install.log" | ForEach-Object { $_ -replace 'x{20,}', 'xxx' } | Out-File -Append -Encoding utf8 out\result.txt
       - if: always()
         shell: bash
         run: |
