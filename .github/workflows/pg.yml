@@ -1,0 +1,29 @@
+name: windows-pg-test
+on:
+  push:
+    branches: [windows-pg-test]
+permissions:
+  contents: write
+jobs:
+  pg:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - shell: powershell
+        run: |
+          mkdir out | Out-Null
+          $p = Start-Process msiexec -ArgumentList "/i `"$pwd\pg.msi`" /qn /l*v `"$pwd\out\msi.log`"" -PassThru
+          $done = $p.WaitForExit(360000)
+          "done $done exit $($p.ExitCode)" | Out-File -Encoding utf8 out\result.txt
+          Get-Content -Encoding UTF8 "$env:ProgramData\Demo Co\Pg Test\install.log" | Out-File -Append -Encoding utf8 out\result.txt
+          $s = (New-Object -ComObject WScript.Shell).CreateShortcut("$env:ProgramData\Microsoft\Windows\Start Menu\Programs\Pg Test\Tool.lnk")
+          "shortcut: $($s.TargetPath) $($s.Arguments)" | Out-File -Append -Encoding utf8 out\result.txt
+      - if: always()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan windows-pg-results
+          git rm -rfq --cached .
+          git add -f out && git commit -qm results && git push -f origin windows-pg-results
