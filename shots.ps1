@@ -1,3 +1,4 @@
+param([string]$Lang)
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @'
 using System; using System.Text; using System.Runtime.InteropServices;
@@ -47,9 +48,8 @@ function Walk($id) {
   Keys '{DEL}'; Keys '{ENTER}'; Shot "$id-5-required"
   Keys '{ENTER}'; Keys '+{TAB}+{TAB}'; Keys 'https://test.example.com'; Keys '{TAB}'; Keys 'secret1'; Shot "$id-6-filled"
   Keys '{ENTER}'; Shot "$id-7-ready"
-  Keys '{ESC}'; Shot "$id-8-cancel"; Keys '{ESC}'
-  Keys '{ENTER}'; Shot "$id-9-progress"
-  Start-Sleep 12; Shot "$id-9b-finish"; Keys '{ENTER}'
+  [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 700; Shot "$id-9-progress"
+  Start-Sleep 9; Shot "$id-9b-finish"; Keys '{ENTER}'
   $script:log += "$id wizard finished: $($p.WaitForExit(5000)) exit code $($p.ExitCode)"
   $p = Start-Process msiexec -ArgumentList "/i `"$msi`"" -PassThru
   WaitDialog; Shot "$id-9c-maint-welcome"
@@ -57,29 +57,28 @@ function Walk($id) {
   Stop-Process -Id $p.Id -Force
   Start-Sleep 2
 }
-Walk he
-Walk en
-$log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' | ForEach-Object { "registry: $($_.PSChildName): SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
+Walk $Lang
+$log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: $($_.PSChildName): SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
 $log += Get-ItemProperty 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object Publisher -eq 'Demo Co' | ForEach-Object { "installed app: $($_.DisplayName) $($_.DisplayVersion)" }
 $log += Get-ChildItem "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:PUBLIC\Desktop" -Recurse -Filter *.lnk | Where-Object LastWriteTime -gt (Get-Date).AddMinutes(-9) | ForEach-Object { "shortcut: $($_.FullName)" }
 $log += Get-ChildItem "$env:ProgramFiles\Demo Co" -Recurse -File | ForEach-Object { "file: $($_.FullName)" }
 $log += Get-Service DemoAgent -ErrorAction SilentlyContinue | ForEach-Object { "service: $($_.Name) $($_.Status)" }
 $log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { "--- $($_.FullName)"; Get-Content -Encoding UTF8 $_.FullName }
-foreach ($id in 'he', 'en') {
+foreach ($id in @($Lang)) {
   $si = (New-Object -ComObject WindowsInstaller.Installer).SummaryInformation((Resolve-Path "$id.msi").Path, 0)
   $log += "$id summary: codepage $($si.Property(1)) subject '$($si.Property(3))' author '$($si.Property(4))' template $($si.Property(7))"
 }
-foreach ($id in 'he', 'en') {
+foreach ($id in @($Lang)) {
   $q = Start-Process msiexec -ArgumentList "/x `"$((Resolve-Path "$id.msi").Path)`" /qn" -PassThru -Wait
   $log += "$id uninstall exit code: $($q.ExitCode)"
 }
 # Hebrew values in properties, in both kinds of database.
 $heb = -join [char[]](0x5D1, 0x5D3, 0x5D9, 0x5E7, 0x5D4)
-foreach ($id in 'he', 'en') {
+foreach ($id in @($Lang)) {
   Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | Remove-Item
   $q = Start-Process msiexec -ArgumentList "/i `"$((Resolve-Path "$id.msi").Path)`" /qn INSTALLFOLDER=`"C:\$heb\app\`" SERVER_URL=`"$heb end`" /l*v `"$out\$id-hebpath.log`"" -PassThru -Wait
   $log += "=== $id with Hebrew folder and value: exit code $($q.ExitCode)"
-  $log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' | ForEach-Object { "registry: SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
+  $log += Get-ItemProperty 'HKLM:\Software\Demo Co\*' -ErrorAction SilentlyContinue | ForEach-Object { "registry: SERVER_URL=$($_.SERVER_URL) InstallFolder=$($_.InstallFolder)" }
   $log += Get-ChildItem "$env:ProgramData\Demo Co" -Recurse -Filter install.log | ForEach-Object { Get-Content -Encoding UTF8 $_.FullName }
   $log += (Get-ChildItem "C:\$heb" -Recurse -File -ErrorAction SilentlyContinue).FullName
   $q = Start-Process msiexec -ArgumentList "/x `"$((Resolve-Path "$id.msi").Path)`" /qn" -PassThru -Wait

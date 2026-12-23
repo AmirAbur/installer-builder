@@ -7,21 +7,25 @@ permissions:
 jobs:
   ui:
     if: github.actor != 'github-actions[bot]'
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [he, en]
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Walk through the wizard and take screenshots
         shell: powershell
-        run: ./shots.ps1
+        run: ./shots.ps1 -Lang ${{ matrix.lang }}
       - name: Save the results to a branch
         if: always()
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -q --orphan windows-ui-results
+          git checkout -q --orphan windows-ui-results-${{ matrix.lang }}
           git rm -rfq --cached .
           git add -f out
           git commit -qm "Results of run ${{ github.run_id }}"
-          git push -f origin windows-ui-results
+          git push -f origin windows-ui-results-${{ matrix.lang }}
