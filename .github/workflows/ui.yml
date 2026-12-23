@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lang: [he, en]
+        lang: [he]
     runs-on: windows-latest
     timeout-minutes: 6
     steps:
@@ -24,7 +24,7 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Continue'
-          ./shots.ps1 -Lang ${{ matrix.lang }}
+          ./next.ps1
       - name: Save the results to a branch
         if: always()
         shell: bash
