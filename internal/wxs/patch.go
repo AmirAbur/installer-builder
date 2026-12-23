@@ -18,6 +18,7 @@ const (
 const (
 	caExeInBinary   = 2    // run an .exe stored in the Binary table
 	caContinue      = 64   // ignore the exit code
+	caAsync         = 128  // do not wait for the program to end
 	caRollback      = 256  // with caInScript: run only when rolling back
 	caInScript      = 1024 // deferred: run while the system is being changed
 	caNoImpersonate = 2048 // run with the installer's (administrator) rights
@@ -60,8 +61,20 @@ func Patch(p *project.Project) (build.Patch, error) {
 		Rows:        map[string][][]string{},
 	}
 
-	if len(p.Actions) > 0 {
+	if needsHelper(p) {
 		patch.Files = map[string][]byte{helperFile: runner.Exe}
+	}
+	if watchesFields(p) {
+		// Just before the wizard opens (WelcomeDlg is at 1297).
+		next := "Next"
+		if p.Product.Language == "he" {
+			next = hebrewText[next]
+		}
+		patch.Rows["CustomAction"] = [][]string{{"IbWatchFields",
+			fmt.Sprint(caExeInBinary | caContinue | caAsync), helperBinary, fmt.Sprintf(`--watch "%s"`, next)}}
+		patch.Rows["InstallUISequence"] = [][]string{{"IbWatchFields", "NOT Installed", "1290"}}
+	}
+	if len(p.Actions) > 0 {
 		logDir := "[CommonAppDataFolder]"
 		rights := caNoImpersonate
 		if p.Install.Scope == "perUser" {
@@ -125,6 +138,26 @@ func Patch(p *project.Project) (build.Patch, error) {
 		}
 	}
 	return patch, nil
+}
+
+// needsHelper reports whether the installer must carry the helper program.
+func needsHelper(p *project.Project) bool {
+	return len(p.Actions) > 0 || watchesFields(p)
+}
+
+// watchesFields reports whether the helper keeps the wizard's Next button
+// disabled while a required field is empty. It is a 64-bit program; in a
+// 32-bit installer clicking Next shows a message instead.
+func watchesFields(p *project.Project) bool {
+	if !p.Wizard.On() || p.Install.Arch == "x86" {
+		return false
+	}
+	for _, pr := range p.Properties {
+		if pr.Prompt != "" && pr.Required {
+			return true
+		}
+	}
+	return false
 }
 
 // usesSecret reports whether a command refers to a secret property.

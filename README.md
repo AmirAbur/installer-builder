@@ -93,7 +93,7 @@ properties:
   - name: SERVER_URL
     default: https://localhost
     prompt: Server address
-    required: true          # האשף לא ממשיך כשהשדה ריק
+    required: true          # "הבא" אפור כל עוד השדה ריק
   - name: ENROLL_KEY
     secret: true            # מוסתר בהקלדה, לא נכתב ללוג ולא נשמר ב-Registry
     prompt: Enrollment key

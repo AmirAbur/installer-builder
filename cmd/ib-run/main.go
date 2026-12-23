@@ -8,6 +8,8 @@
 //
 // It exits with the command's exit code, which tells Windows Installer
 // whether the action succeeded.
+//
+// "ib-run.exe --watch NEXT" is something else: see watch.go.
 package main
 
 import (
@@ -32,6 +34,9 @@ func main() {
 }
 
 func run() int {
+	if len(os.Args) == 3 && os.Args[1] == "--watch" {
+		return watch(os.Args[2])
+	}
 	var logPath, name string
 	echo := true
 	args := os.Args[1:]

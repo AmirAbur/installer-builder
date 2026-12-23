@@ -492,6 +492,24 @@ properties:
 	}
 }
 
+func TestRequiredFieldsAreWatched(t *testing.T) {
+	const field = "\nfiles:\n  - source: app/*\nproperties:\n  - name: URL\n    prompt: Address\n"
+	msi := buildProject(t, base+field+"    required: true\n", appFiles)
+	if !hasRow(msiTable(t, msi, "CustomAction"), "IbWatchFields", "194", "IbRun", `--watch "Next"`) {
+		t.Error("the helper is not started")
+	}
+	if !hasRow(msiTable(t, msi, "InstallUISequence"), "IbWatchFields", "NOT Installed", "1290") {
+		t.Error("the helper is not in the wizard's sequence")
+	}
+	if !strings.Contains(msiTable(t, msi, "Binary"), "IbRun") {
+		t.Error("helper program is not embedded")
+	}
+	msi = buildProject(t, base+field, appFiles)
+	if strings.Contains(msiTable(t, msi, "_Tables"), "Binary\r") && strings.Contains(msiTable(t, msi, "Binary"), "IbRun") {
+		t.Error("helper embedded without a required field")
+	}
+}
+
 func TestHebrew(t *testing.T) {
 	yaml := strings.Replace(base, "name: Test App", "name: אפליקציית בדיקה\n  language: he", 1)
 	if yaml == base {

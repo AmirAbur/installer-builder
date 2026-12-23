@@ -380,7 +380,7 @@ func (g *gen) run(files []InstalledFile) (string, error) {
 		}
 	}
 
-	if len(p.Actions) > 0 {
+	if needsHelper(p) {
 		// The helper that runs the actions; the build supplies the file.
 		product.add(el("Binary", "Id", helperBinary, "SourceFile", helperFile))
 	}
