@@ -1,0 +1,27 @@
+name: windows-ui-test
+on:
+  push:
+    branches: [windows-ui-test]
+permissions:
+  contents: write
+jobs:
+  ui:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Walk through the wizard and take screenshots
+        shell: powershell
+        run: ./shots.ps1
+      - name: Save the results to a branch
+        if: always()
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -q --orphan windows-ui-results
+          git rm -rfq --cached .
+          git add -f out
+          git commit -qm "Results of run ${{ github.run_id }}"
+          git push -f origin windows-ui-results
