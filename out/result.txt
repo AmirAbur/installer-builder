@@ -1,0 +1,15 @@
+﻿LAST=D:\Backups done True exit 0 folder left True
+LAST=D:\Backups\ done True exit 0 folder left True
+LAST=fail done True exit 1603 folder left False
+[2026-12-23 10:17:23] pg: running: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Demo Co\Pg Test\pg.ps1" -AppDir "C:\Program Files\Demo Co\Pg Test\." -A xxx -B xxx -Last "D:\Backups"
+app=[C:\Program Files\Demo Co\Pg Test\.] a=300 b=300 last=[D:\Backups]
+[2026-12-23 10:17:24] pg: finished
+[2026-12-23 10:17:25] pg: running: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Demo Co\Pg Test\pg.ps1" -AppDir "C:\Program Files\Demo Co\Pg Test\." -A xxx -B xxx -Last "D:\Backups\"
+app=[C:\Program Files\Demo Co\Pg Test\.] a=300 b=300 last=[D:\Backups"]
+[2026-12-23 10:17:26] pg: finished
+[2026-12-23 10:17:27] pg: running: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Demo Co\Pg Test\pg.ps1" -AppDir "C:\Program Files\Demo Co\Pg Test\." -A xxx -B xxx -Last "fail"
+app=[C:\Program Files\Demo Co\Pg Test\.] a=300 b=300 last=[fail]
+[2026-12-23 10:17:27] pg: failed with exit code 7
+[2026-12-23 10:17:27] pg-undo: running: powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Program Files\Demo Co\Pg Test\pg.ps1" -AppDir "C:\Program Files\Demo Co\Pg Test\." -A xxx -B xxx -Last undo
+app=[C:\Program Files\Demo Co\Pg Test\.] a=300 b=300 last=[undo]
+[2026-12-23 10:17:27] pg-undo: finished
